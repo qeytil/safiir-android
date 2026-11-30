@@ -20,6 +20,9 @@ object DocumentValidator {
             if (!n.position.isFinite() || !n.rotation.isFinite() || !n.scale.isFinite()) {
                 issues += Issue("node.${n.id}.transform", "non-finite transform")
             }
+            if (n.startMs !in 0..MAX_DURATION_MS || n.endMs !in 1..MAX_DURATION_MS || n.endMs <= n.startMs) {
+                issues += Issue("node.${n.id}.timing", "layer in/out points must be within the composition and end after start")
+            }
             val ps = n.particles
             if (ps != null) {
                 if (ps.count !in 0..MAX_PARTICLES) issues += Issue("node.${n.id}.particles.count", "particle count out of range")
