@@ -4,13 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +56,8 @@ fun ProviderSettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val vm: ProviderSettingsViewModel = viewModel(factory = remember { ProviderSettingsViewModelFactory(container) })
     val state by vm.state.collectAsState()
     var showAddKey by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<ApiKeyMeta?>(null) }
+    var replaceTarget by remember { mutableStateOf<ApiKeyMeta?>(null) }
 
     LaunchedEffect(Unit) { vm.reload() }
 
@@ -112,10 +112,14 @@ fun ProviderSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                 HorizontalDivider(color = SafiirSurfaceHigh)
                 Text("API keys", style = MaterialTheme.typography.titleMedium, color = SafiirTextPrimary)
                 Text(
-                    "Keys are encrypted with Android Keystore. Order defines failover priority.",
+                    "Keys are encrypted with Android Keystore. Order defines failover priority. Testing sends a tiny request and may be billed by your provider.",
                     style = MaterialTheme.typography.bodySmall,
                     color = SafiirTextSecondary,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { vm.testConnection() }, enabled = !state.busy) { Text("Test connection") }
+                    if (state.busy) Text("Testing…", style = MaterialTheme.typography.labelSmall, color = SafiirTextSecondary)
+                }
                 val profile = state.profiles.firstOrNull { it.id == state.selectedId }
                 val keys = profile?.keys?.sortedBy { it.priority } ?: emptyList()
                 if (keys.isEmpty()) {
@@ -130,6 +134,8 @@ fun ProviderSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                         onDown = { vm.moveKey(key.id, false) },
                         onToggle = { vm.toggleKey(key.id) },
                         onTest = { vm.testKey(key.id) },
+                        onRename = { renameTarget = key },
+                        onReplace = { replaceTarget = key },
                         onDelete = { vm.deleteKey(key.id) },
                     )
                 }
@@ -150,6 +156,19 @@ fun ProviderSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                 showAddKey = false
             },
             onDismiss = { showAddKey = false },
+        )
+    }
+    renameTarget?.let { key ->
+        RenameKeyDialog(
+            initial = key.label,
+            onRename = { label -> vm.renameKey(key.id, label); renameTarget = null },
+            onDismiss = { renameTarget = null },
+        )
+    }
+    replaceTarget?.let { key ->
+        ReplaceKeyDialog(
+            onReplace = { secret -> vm.replaceKeySecret(key.id, secret); replaceTarget = null },
+            onDismiss = { replaceTarget = null },
         )
     }
 }
@@ -203,6 +222,8 @@ private fun KeyRow(
     onDown: () -> Unit,
     onToggle: () -> Unit,
     onTest: () -> Unit,
+    onRename: () -> Unit,
+    onReplace: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Column(
@@ -211,7 +232,7 @@ private fun KeyRow(
             .clip(RoundedCornerShape(10.dp))
             .background(SafiirSurface)
             .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(key.label, color = SafiirTextPrimary, modifier = Modifier.weight(1f))
@@ -222,6 +243,10 @@ private fun KeyRow(
             TextButton(onClick = onTest, enabled = !busy) { Text("Test") }
             TextButton(onClick = onUp) { Text("Up") }
             TextButton(onClick = onDown) { Text("Down") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onRename) { Text("Rename") }
+            TextButton(onClick = onReplace) { Text("Replace") }
             TextButton(onClick = onDelete) { Text("Delete") }
         }
         if (test != null) {
@@ -246,6 +271,35 @@ private fun AddKeyDialog(onAdd: (String, String) -> Unit, onDismiss: () -> Unit)
         confirmButton = {
             TextButton(onClick = { if (secret.isNotBlank()) onAdd(label, secret) }, enabled = secret.isNotBlank()) { Text("Add") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun RenameKeyDialog(initial: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
+    var label by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename key") },
+        text = { OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Label") }, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton(onClick = { if (label.isNotBlank()) onRename(label) }, enabled = label.isNotBlank()) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ReplaceKeyDialog(onReplace: (String) -> Unit, onDismiss: () -> Unit) {
+    var secret by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Replace API key") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Paste the new secret. The old value is overwritten and cannot be shown again.", style = MaterialTheme.typography.bodySmall, color = SafiirTextSecondary)
+                OutlinedTextField(value = secret, onValueChange = { secret = it }, label = { Text("New API key") }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onClick = { if (secret.isNotBlank()) onReplace(secret) }, enabled = secret.isNotBlank()) { Text("Replace") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
