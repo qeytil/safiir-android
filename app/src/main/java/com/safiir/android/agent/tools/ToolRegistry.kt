@@ -136,6 +136,8 @@ object ToolRegistry {
             position = JsonArgs.vec(args, "position") ?: Vec3(),
             rotation = JsonArgs.vec(args, "rotation") ?: Vec3(),
             scale = JsonArgs.vec(args, "scale") ?: Vec3(1f, 1f, 1f),
+            startMs = JsonArgs.int(args, "startMs") ?: 0,
+            endMs = JsonArgs.int(args, "endMs") ?: editor.document.project.durationMs,
             material = Material(
                 baseColor = color ?: Material().baseColor,
                 opacity = (JsonArgs.float(args, "opacity") ?: 1f).coerceIn(0f, 1f),
@@ -170,6 +172,8 @@ object ToolRegistry {
                 rotation = JsonArgs.vec(args, "rotation") ?: n.rotation,
                 scale = JsonArgs.vec(args, "scale") ?: n.scale,
                 visible = JsonArgs.bool(args, "visible") ?: n.visible,
+                startMs = JsonArgs.int(args, "startMs") ?: n.startMs,
+                endMs = JsonArgs.int(args, "endMs") ?: n.endMs,
                 material = n.material.copy(
                     baseColor = JsonArgs.color(args, "color") ?: n.material.baseColor,
                     opacity = JsonArgs.float(args, "opacity") ?: n.material.opacity,
@@ -316,6 +320,8 @@ object ToolRegistry {
                     put("name", n.name)
                     put("type", n.type.name)
                     put("visible", n.visible)
+                    put("startMs", n.startMs)
+                    put("endMs", n.endMs)
                     n.primitive?.let { put("primitive", it.name) }
                     put("position", vecJson(n.position))
                     put("rotation", vecJson(n.rotation))
