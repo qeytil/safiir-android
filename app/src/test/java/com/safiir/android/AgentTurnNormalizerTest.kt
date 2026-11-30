@@ -98,7 +98,7 @@ class AgentTurnNormalizerTest {
                 SceneNode(
                     id = "wordmark",
                     type = NodeType.TEXT,
-                    text = TextSpec(text = "SAFIIR\\nYour story, in motion."),
+                    text = TextSpec(text = "SAFIIR\nYour story, in motion."),
                 )
             )
         )
@@ -162,10 +162,10 @@ class AgentTurnNormalizerTest {
 
     @Test
     fun glslSourcesContainRealLineBreaksForRuntimeShaderCompilation() {
-        assertTrue(GlShaders.MESH_FS.contains("\\nprecision"))
-        assertTrue(GlShaders.PARTICLE_FS.contains("\\nprecision"))
-        assertFalse(GlShaders.MESH_FS.contains("\\\\nprecision"))
-        assertFalse(GlShaders.PARTICLE_FS.contains("\\\\nprecision"))
+        assertTrue(GlShaders.MESH_FS.contains("\nprecision"))
+        assertTrue(GlShaders.PARTICLE_FS.contains("\nprecision"))
+        assertFalse(GlShaders.MESH_FS.contains("\\nprecision"))
+        assertFalse(GlShaders.PARTICLE_FS.contains("\\nprecision"))
     }
 
 }
