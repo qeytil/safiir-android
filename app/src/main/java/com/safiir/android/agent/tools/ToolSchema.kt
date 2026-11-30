@@ -95,6 +95,14 @@ object ToolSchema {
             put("textWeight", enm("Typeface weight", "NORMAL", "MEDIUM", "BOLD"))
             put("tracking", num("Letter spacing adjustment"))
             put("lineHeight", num("Line-height multiplier, 0.8..2.0"))
+            put("points", buildJsonObject {
+                put("type", "array")
+                put("description", "Local-space PATH points as [x,y,z] arrays; supply 2..128 points in drawing order")
+                putJsonObject("items") { put("type", "array"); putJsonArray("items") { add("number") }; put("minItems", 3); put("maxItems", 3) }
+                put("minItems", 2); put("maxItems", 128)
+            })
+            put("strokeWidth", num("PATH stroke width in local units, 0.001..1"))
+            put("closed", boolean("Close the PATH loop"))
         },
     )
 
