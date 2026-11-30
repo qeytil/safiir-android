@@ -4,6 +4,7 @@ import com.safiir.android.agent.orchestration.AgentCompletionPolicy
 import com.safiir.android.agent.orchestration.AgentTurnNormalizer
 import com.safiir.android.agent.provider.AssistantTurn
 import com.safiir.android.graphics.document.SceneDocument
+import com.safiir.android.graphics.document.SceneNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,8 +54,19 @@ class AgentTurnNormalizerTest {
     }
 
     @Test
-    fun unchangedDocumentRequiresActualToolProgress() {
+    fun blankProjectRequiresVisibleNodesEvenAfterFormatChange() {
         val initial = SceneDocument()
+        val formatOnly = initial.copy(revision = 1L)
+        val visibleScene = formatOnly.copy(nodes = listOf(SceneNode(id = "title")))
+
+        assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, initial))
+        assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, formatOnly))
+        assertFalse(AgentCompletionPolicy.requiresDocumentChange(initial, visibleScene))
+    }
+
+    @Test
+    fun existingProjectRequiresRevisionChange() {
+        val initial = SceneDocument(nodes = listOf(SceneNode(id = "existing")))
         assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, initial))
         assertFalse(AgentCompletionPolicy.requiresDocumentChange(initial, initial.bumpRevision()))
     }
