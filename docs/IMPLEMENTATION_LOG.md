@@ -26,6 +26,15 @@ The authoring environment is an Android phone shell without JDK/Gradle/git. Sour
 | 6 Export | Done (code) | MediaCodec/MediaMuxer H.264, MediaStore publish, profiles, progress, cancel, Play/Share. |
 | 7 Hardening + release | Partial | CI green; 10x cycle/thermal/memory/secret-scan and tag still pending (need device). |
 
+## Vector path layer milestone
+
+- Added serializable `PathSpec` geometry for local-space polyline strokes.
+- Added bounded path creation through `scene.create_node` (`2..128` points, finite coordinates, bounded stroke width).
+- CPU tessellation produces triangle ribbons; the OpenGL renderer caches GPU meshes by layer and geometry and releases stale path meshes.
+- Scene inspection reports path point count, stroke width and closed state; completion validation recognizes paths as renderable content.
+- Added unit tests for agent path creation, malformed path rejection and tessellation output.
+- This is a polyline-stroke foundation, not yet cubic Bézier editing, fills, advanced joins/caps, masks or track mattes.
+
 ## After Effects-inspired composition foundation
 
 - Added backward-compatible timeline in/out points to scene layers (`startMs`, `endMs`).
