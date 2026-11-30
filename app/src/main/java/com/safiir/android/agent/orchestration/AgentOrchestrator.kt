@@ -13,6 +13,7 @@ import com.safiir.android.agent.tools.ToolRegistry
 import com.safiir.android.agent.tools.ToolSchema
 import com.safiir.android.data.ChatMessageRecord
 import com.safiir.android.data.ProjectStore
+import com.safiir.android.graphics.document.NodeType
 import com.safiir.android.graphics.document.SceneDocument
 import com.safiir.android.graphics.document.SceneSummary
 import kotlinx.serialization.json.Json
@@ -51,14 +52,45 @@ object Guardrails {
     const val MAX_NO_PROGRESS_TURNS = 2
 }
 
-/** Prevents text-only planning from being mistaken for a completed scene. */
+/** Basic structural checks prevent a plan or a technically non-empty but incomplete scene from passing as finished. */
 internal object AgentCompletionPolicy {
+    private val typographyIntent = Regex(
+        "\\b(title|tagline|wordmark|logo|brand identity|headline|typography|text treatment)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val quotedPhrase = Regex("[\\\"“]([^\\\"”]{2,})[\\\"”]|'([^']{2,})'")
+
     fun requiresDocumentChange(initial: SceneDocument, current: SceneDocument): Boolean {
         return if (initial.nodes.isEmpty()) {
-            current.nodes.isEmpty()
+            current.nodes.none { it.visible && it.type != NodeType.GROUP }
         } else {
             current.revision == initial.revision
         }
+    }
+
+    fun qualityIssues(prompt: String, initial: SceneDocument, current: SceneDocument): List<String> {
+        val issues = mutableListOf<String>()
+        if (requiresDocumentChange(initial, current)) {
+            issues += if (initial.nodes.isEmpty()) {
+                "The new project has no visible scene content."
+            } else {
+                "The requested edit did not change the scene."
+            }
+        }
+        val visibleText = current.nodes
+            .filter { it.visible && it.type == NodeType.TEXT }
+            .mapNotNull { it.text?.text?.takeIf(String::isNotBlank) }
+        val allText = visibleText.joinToString("\\n")
+        if (typographyIntent.containsMatchIn(prompt) && visibleText.isEmpty()) {
+            issues += "The brief asks for a title, logo, wordmark or typography, but the scene has no visible text node."
+        }
+        for (match in quotedPhrase.findAll(prompt)) {
+            val phrase = (match.groups[1]?.value ?: match.groups[2]?.value)?.trim().orEmpty()
+            if (phrase.isNotEmpty() && !allText.contains(phrase, ignoreCase = true)) {
+                issues += "Required text is missing from the scene: $phrase"
+            }
+        }
+        return issues
     }
 }
 
@@ -159,17 +191,19 @@ class AgentOrchestrator(
                     val turn = AgentTurnNormalizer.normalize(result.turn)
                     val pending = turn.toolCalls
                     if (pending.isEmpty()) {
-                        if (AgentCompletionPolicy.requiresDocumentChange(initialDocument, document)) {
+                        val issues = AgentCompletionPolicy.qualityIssues(userPrompt, initialDocument, document)
+                        if (issues.isNotEmpty()) {
                             if (noProgressTurns < Guardrails.MAX_NO_PROGRESS_TURNS) {
                                 noProgressTurns++
                                 messages += textMessage("assistant", turn.text)
                                 messages += textMessage(
                                     "user",
-                                    "The scene is still not built or changed. Your previous response was only planning or narration, not a completed result. Do not explain another plan. Use the available tools now to create visible scene content or apply the requested edits, then verify with scene.get_state. Continue with tool calls rather than ending this turn."
+                                    "The scene failed these completion checks: " + issues.joinToString(" ") +
+                                        " Fix the actual SceneDocument using the available tools. Do not just describe the fix. Then call scene.get_state and finish only when the checks are satisfied."
                                 )
                                 continue
                             }
-                            val msg = "The model returned a plan but did not build or change the scene. No project changes were made. Try again or check that your selected model supports tool calling."
+                            val msg = "Safiir could not complete the requested visual brief. " + issues.joinToString(" ")
                             sink.onError(msg)
                             sink.onStatus(AgentStatus.ERROR)
                             return finish(document, transcript, msg)
