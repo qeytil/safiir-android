@@ -1,54 +1,59 @@
 # Implementation log
 
-Owner-facing checklist of what exists, what is verified, and what remains. The authoritative build health is the GitHub Actions `Android CI` run.
+Owner-facing checklist of what exists, what is verified, and what remains. Build health is the GitHub Actions `Android CI` run.
 
 ## Environment note
 
-The authoring environment is an Android phone shell with no JDK/Gradle/git. Source was committed through the GitHub Git Data API. Builds, lint, and unit tests run in GitHub Actions; **no build has been executed locally by the authoring agent.** Hardware (CAMON 40) acceptance is not done.
+The authoring environment is an Android phone shell without JDK/Gradle/git. Source was committed through the GitHub Git Data API. Builds, lint, and unit tests run in GitHub Actions only; no local build was possible for the authoring agent.
+
+## Current CI status
+
+- `Android CI` is **green** (unit tests, lint, assemble).
+- Debug APK artifact `safiir-debug-apk` is produced on every push to `main`.
+- Hardware acceptance on the TECNO CAMON 40 has **not** been run yet.
 
 ## Phase status
 
 | Phase | Status | Evidence / notes |
 |---|---|---|
-| 0 Repository bootstrap | Done | Public repo created; Gradle/AGP/Kotlin pinned; CI workflow committed. |
-| 0 Hardware proof (Filament + encoder on device) | Partial | Encoder capability probe implemented (`DeviceCapabilities`); shared preview/export GLES pipeline implemented. Not device-verified. Filament not used (see deviations). |
-| 1 Main UI shell | Done (code) | Workspace layout, playback, conversation, composer, export dialog; single `safeDrawing` insets strategy. Screenshot/device gate pending. |
-| 2 Provider profiles + encrypted keys | Done (code) | Profiles, multiple keys, Keystore AES-GCM, SSE client, rotation policy; unit tests for classification/ordering. |
-| 3 Scene document + graphics | Done (code) | Versioned document, validator, evaluator, GLES renderer (meshes/text/particles/lights/fog), checkpoints. Unit tests for determinism + round-trip. |
-| 4 Agent runtime + tools | Done (code) | Native tools + JSON envelope fallback, registry/handlers, guardrails, stop/cancel. Needs real-endpoint test. |
-| 5 Live preview + refinement | Done (code) | Preview reads live document; follow-ups patch the same document. Device test pending. |
-| 6 Final export | Done (code) | MediaCodec/MediaMuxer local H.264, MediaStore publish, profiles, progress. Device verification pending. |
-| 7 Hardening + release | Pending | 10x cycle, thermal/memory, secret scan, tag `v0.1.0-mvp`. |
+| 0 Repository bootstrap | Done | Public repo, pinned toolchain, CI. |
+| 0 Hardware proof | Done (code) | In-app preflight runs an H.264 encoder proof (MediaCodec Surface -> MP4 -> MediaExtractor) and a 3s GLES FPS + renderer probe. Device numbers still to be recorded. |
+| 1 Main UI shell | Done (code) | Workspace regions, IME `safeDrawing` insets, lifecycle pause/resume of the GL preview. Screenshot/device gate pending. |
+| 2 Provider profiles + keys | Done (code) | Profiles, multiple keys, Keystore AES-GCM, rotation/failover, duplicate-name validation, key rename/replace, test connection. |
+| 3 Scene + graphics | Done (code) | Versioned document, validator, evaluator, GLES renderer, checkpoints. Unit tests for determinism + round-trip. |
+| 4 Agent runtime + tools | Done (code) | Native tools + JSON envelope fallback, 60s local-time guardrail, one-shot malformed tool-JSON repair. |
+| 5 Live preview + refinement | Done (code) | Live document, follow-up patching. |
+| 6 Export | Done (code) | MediaCodec/MediaMuxer H.264, MediaStore publish, profiles, progress, cancel, Play/Share. |
+| 7 Hardening + release | Partial | CI green; 10x cycle/thermal/memory/secret-scan and tag still pending (need device). |
 
-## Deviations (recorded per PRD rule)
+## P0 hardening closed in this pass
 
-1. **Renderer:** OpenGL ES 3.0 custom pipeline instead of Google Filament. Rationale: one self-contained native pipeline that can render to both a preview surface and a MediaCodec input Surface, with no extra native SDKs, and verifiable by the build. Filament remains the planned upgrade.
-2. **App identity:** Product renamed to **Safiir**, package `com.safiir.android`, repo `safiir-android` (PRD working title was motion-agent).
-3. **Persistence:** Room is not used. Provider metadata and project snapshots are stored as atomic JSON files; secrets are separately AES-GCM-encrypted. The PRD permits "another local database" for key metadata; this trades Room/KSP build risk for a simpler, fully controlled store.
-4. **Gradle wrapper JAR:** cannot be committed as binary through this environment; CI runs `gradle wrapper` before `./gradlew`. `gradlew` scripts are not committed.
-5. **Visual inspection (FR-17):** not wired; flag stored only.
-6. **Line/path nodes:** rendered as a default box placeholder; dedicated line/path geometry is a follow-up.
+- `Retry-After` header parsed into the rate-limit cooldown (seconds or HTTP date).
+- One bounded retry for HTTP 5xx before failing.
+- 403 falls through to the next key once, then surfaces the message.
+- 60s orchestration guardrail measured excluding provider wait time.
+- Malformed tool-call JSON triggers a one-shot repair instruction while preserving the last valid scene.
+- Export dialog shows progress, allows cancel, and offers Play/Share for MediaStore URIs.
+- Preview GL surface pauses on lifecycle ON_PAUSE and resumes on ON_RESUME.
+- Thermal listener pauses preview and shows a clear warning at THERMAL_STATUS_SEVERE.
+- Provider settings: duplicate-name validation, key Rename/Replace, Test connection, billing disclosure.
 
-## Unit tests present
+## Deliberately deferred (documented, not silent)
 
-- Deterministic position track interpolation.
-- Scene JSON round-trip.
-- 429 quota vs rate-limit and 401 classification.
-- Eligible-key ordering skips disabled and sorts by priority.
-- Tool registry: creates node, rejects unknown tool, rejects out-of-range format.
-- SSE chunk parsing of tool-call fragments.
+- **FR-17 visual inspection (P1):** the image-input capability flag is stored, but preview frames are never transmitted. This keeps the default privacy posture and avoids sending frames until the feature is fully implemented; the agent is not told it can see images.
+- Compose UI / instrumentation tests: only JVM unit tests are present (no emulator in this environment).
+- Phase 7 endurance numbers (10x cycles, memory, thermal), dependency/license report, and the `v0.1.0-mvp` tag: await device testing.
 
-## Known limitations
+## Deviations
 
-- No device-verified performance/FPS/export-time numbers.
-- Preview pauses are not fully lifecycle-managed; GLSurfaceView relies on Compose hosting.
-- Point/spot lights are approximated as directional in the shader.
-- Text is a camera-facing-planar quad in world space.
-- No audio track in exports (out of scope).
+1. **Renderer:** OpenGL ES 3.0 custom pipeline instead of Google Filament (one self-contained pipeline for preview + encoder Surface; Filament remains the upgrade path).
+2. **App identity:** Safiir / `com.safiir.android` / `safiir-android` (PRD working title was motion-agent).
+3. **Persistence:** atomic JSON files instead of Room (secrets separately AES-GCM-encrypted).
+4. **Gradle wrapper JAR:** generated in CI via `gradle wrapper` (binary not committable here); `gradlew` scripts not committed.
 
 ## Next exact actions
 
-1. Watch the `Android CI` run; fix any compile/lint/test errors reported.
-2. Install the debug APK on the CAMON 40; open the preflight screen and record `docs/device-profile-camon40.md`.
-3. Run the four end-to-end creative prompts with a real provider; log pass/fail in `DEVICE_TEST_MATRIX.md`.
-4. Run export/thermal/memory cycles; then tag `v0.1.0-mvp` only if all P0 gates pass.
+1. Install the `safiir-debug-apk` artifact on the CAMON 40.
+2. Open Device preflight; run the encoder proof and FPS probe; record values in `docs/device-profile-camon40.md`.
+3. Run the four end-to-end creative prompts and export cycles; log pass/fail in `DEVICE_TEST_MATRIX.md`.
+4. Tag `v0.1.0-mvp` only after all P0 gates pass.
