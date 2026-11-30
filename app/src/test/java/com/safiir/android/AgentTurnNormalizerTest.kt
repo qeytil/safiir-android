@@ -5,6 +5,9 @@ import com.safiir.android.agent.orchestration.AgentTurnNormalizer
 import com.safiir.android.agent.provider.AssistantTurn
 import com.safiir.android.graphics.document.SceneDocument
 import com.safiir.android.graphics.document.SceneNode
+import com.safiir.android.graphics.document.NodeType
+import com.safiir.android.graphics.document.TextSpec
+import com.safiir.android.graphics.document.SceneNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,4 +73,39 @@ class AgentTurnNormalizerTest {
         assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, initial))
         assertFalse(AgentCompletionPolicy.requiresDocumentChange(initial, initial.bumpRevision()))
     }
+    @Test
+    fun logoBriefRequiresVisibleTypographyAndExactQuotedCopy() {
+        val initial = SceneDocument()
+        val noTextScene = initial.copy(nodes = listOf(SceneNode(id = "orb")))
+        val missing = AgentCompletionPolicy.qualityIssues(
+            """Create a logo with the tagline "Your story, in motion.".""",
+            initial,
+            noTextScene,
+        )
+        assertTrue(missing.any { it.contains("no visible text node") })
+        assertTrue(missing.any { it.contains("Your story, in motion.") })
+
+        val textScene = initial.copy(
+            nodes = listOf(
+                SceneNode(
+                    id = "wordmark",
+                    type = NodeType.TEXT,
+                    text = TextSpec(text = "SAFIIR\\nYour story, in motion."),
+                )
+            )
+        )
+        assertTrue(AgentCompletionPolicy.qualityIssues(
+            """Create a logo with the tagline "Your story, in motion.".""",
+            initial,
+            textScene,
+        ).isEmpty())
+    }
+
+    @Test
+    fun existingProjectMustActuallyChange() {
+        val initial = SceneDocument(nodes = listOf(SceneNode(id = "existing")))
+        assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, initial).isNotEmpty())
+        assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, initial.bumpRevision()).isEmpty())
+    }
+
 }
