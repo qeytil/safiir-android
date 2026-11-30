@@ -140,6 +140,8 @@ object ToolRegistry {
                 baseColor = color ?: Material().baseColor,
                 opacity = (JsonArgs.float(args, "opacity") ?: 1f).coerceIn(0f, 1f),
                 emissiveIntensity = JsonArgs.float(args, "emissiveIntensity") ?: 0f,
+                roughness = (JsonArgs.float(args, "roughness") ?: 0.6f).coerceIn(0f, 1f),
+                metallic = (JsonArgs.float(args, "metallic") ?: 0f).coerceIn(0f, 1f),
             ),
             text = text,
         )
@@ -172,6 +174,8 @@ object ToolRegistry {
                     baseColor = JsonArgs.color(args, "color") ?: n.material.baseColor,
                     opacity = JsonArgs.float(args, "opacity") ?: n.material.opacity,
                     emissiveIntensity = JsonArgs.float(args, "emissiveIntensity") ?: n.material.emissiveIntensity,
+                    roughness = (JsonArgs.float(args, "roughness") ?: n.material.roughness).coerceIn(0f, 1f),
+                    metallic = (JsonArgs.float(args, "metallic") ?: n.material.metallic).coerceIn(0f, 1f),
                 ),
                 text = newText,
             )
@@ -196,6 +200,8 @@ object ToolRegistry {
             intensity = JsonArgs.float(args, "intensity") ?: 1f,
             position = JsonArgs.vec(args, "position") ?: Vec3(0f, 5f, 0f),
             direction = JsonArgs.vec(args, "direction") ?: Vec3(0f, -1f, 0f),
+            range = (JsonArgs.float(args, "range") ?: 10f).coerceIn(0.01f, 200f),
+            spotAngleDeg = (JsonArgs.float(args, "spotAngleDeg") ?: 30f).coerceIn(1f, 179f),
         )
         editor.upsertLight(light)
         return buildJsonObject { put("ok", true); put("id", id); put("revision", editor.document.revision) }
