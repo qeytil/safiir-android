@@ -38,7 +38,11 @@ class ChatClient(private val client: OkHttpClient) {
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext StreamResult.Failure(response.code, response.body?.string())
+                    return@withContext StreamResult.Failure(
+                        response.code,
+                        response.body?.string(),
+                        parseRetryAfter(response.header("Retry-After")),
+                    )
                 }
                 val source = response.body?.source() ?: return@withContext StreamResult.Failure(response.code, "empty body")
                 val text = StringBuilder()
@@ -106,6 +110,18 @@ class ChatClient(private val client: OkHttpClient) {
             }
         } catch (e: IOException) {
             -1 to (e.message ?: "network error")
+        }
+    }
+
+    private fun parseRetryAfter(value: String?): Long? {
+        val raw = value?.trim()
+        if (raw.isNullOrEmpty()) return null
+        raw.toLongOrNull()?.let { return (it * 1000L).coerceAtLeast(0L) }
+        return try {
+            val instant = java.time.Instant.from(java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.parse(raw))
+            (instant.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0L)
+        } catch (t: Throwable) {
+            null
         }
     }
 }

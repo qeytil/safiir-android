@@ -4,7 +4,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
 
 class ToolCall(val id: String, val name: String, val arguments: String)
 
@@ -22,7 +21,7 @@ sealed class GatewayResult {
 
 sealed class StreamResult {
     data class Success(val text: String, val toolCalls: List<ToolCall>, val finishReason: String?) : StreamResult()
-    data class Failure(val httpCode: Int?, val body: String?) : StreamResult()
+    data class Failure(val httpCode: Int?, val body: String?, val retryAfterMs: Long? = null) : StreamResult()
     object Cancelled : StreamResult()
 }
 

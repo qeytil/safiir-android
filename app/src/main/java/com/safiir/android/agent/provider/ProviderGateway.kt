@@ -14,19 +14,31 @@ class ProviderGateway(private val store: ProviderStore, private val client: Chat
         if (keys.isEmpty()) {
             return GatewayResult.NoEligibleKeys("No available API keys for " + profile.name)
         }
-        val useJson = profile.transport == TransportMode.JSON
         var lastFailure: GatewayResult.Failure? = null
         for (key in keys) {
             val secret = store.getSecret(key.id)
             if (secret.isNullOrBlank()) continue
             val url = ProviderValidation.completionUrl(profile)
-            var result = client.streamChat(url, secret, if (useJson) jsonBody else nativeBody, onText)
+            var jsonMode = profile.transport == TransportMode.JSON
+            var body = if (jsonMode) jsonBody else nativeBody
+            var serverRetries = 0
+            var result = client.streamChat(url, secret, body, onText)
             var classified = classify(result)
-            if (classified.first == ErrorClass.TOOLS_UNSUPPORTED && profile.transport == TransportMode.AUTO && !useJson) {
+
+            if (classified.first == ErrorClass.TOOLS_UNSUPPORTED && profile.transport == TransportMode.AUTO && !jsonMode) {
                 setTransport(profile.id, TransportMode.JSON)
-                result = client.streamChat(url, secret, jsonBody, onText)
+                jsonMode = true
+                body = jsonBody
+                result = client.streamChat(url, secret, body, onText)
                 classified = classify(result)
             }
+
+            while (classified.first == ErrorClass.SERVER && serverRetries < 1) {
+                serverRetries++
+                result = client.streamChat(url, secret, body, onText)
+                classified = classify(result)
+            }
+
             when (result) {
                 is StreamResult.Success -> {
                     markKey(profile.id, key.id, KeyState.AVAILABLE)
@@ -47,7 +59,10 @@ class ProviderGateway(private val store: ProviderStore, private val client: Chat
                             lastFailure = GatewayResult.Failure(cls, msg, result.httpCode)
                         }
                         ErrorClass.RATE_LIMITED -> {
-                            markKey(profile.id, key.id, KeyState.RATE_LIMITED, 30000L)
+                            markKey(profile.id, key.id, KeyState.RATE_LIMITED, result.retryAfterMs ?: 30_000L)
+                            lastFailure = GatewayResult.Failure(cls, msg, result.httpCode)
+                        }
+                        ErrorClass.FORBIDDEN -> {
                             lastFailure = GatewayResult.Failure(cls, msg, result.httpCode)
                         }
                         ErrorClass.NETWORK -> {
