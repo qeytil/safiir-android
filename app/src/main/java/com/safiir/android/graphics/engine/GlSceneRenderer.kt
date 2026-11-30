@@ -95,6 +95,9 @@ class GlSceneRenderer {
             it.node.visible && it.node.type != NodeType.TEXT && it.node.type != NodeType.PARTICLES &&
                 it.node.type != NodeType.GROUP && (it.node.primitive != null || (it.node.type == NodeType.PATH && it.node.path != null))
         }
+        val activePathIds = meshNodes.filter { it.node.type == NodeType.PATH }.map { it.node.id }.toSet()
+        val stalePathIds = pathMeshCache.keys.filter { it !in activePathIds }
+        for (id in stalePathIds) pathMeshCache.remove(id)?.second?.let(::deleteMesh)
         if (meshNodes.isEmpty()) return
         GLES30.glUseProgram(meshProgram)
         setMeshEnvironment(scene)
