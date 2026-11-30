@@ -343,6 +343,11 @@ object ToolRegistry {
                     put("roughness", n.material.roughness)
                     put("metallic", n.material.metallic)
                     put("emissiveIntensity", n.material.emissiveIntensity)
+                    n.path?.let { spec ->
+                        put("pathPointCount", spec.points.size)
+                        put("pathStrokeWidth", spec.strokeWidth)
+                        put("pathClosed", spec.closed)
+                    }
                     n.text?.let { spec ->
                         put("text", spec.text)
                         put("textSize", spec.sizeSp)
