@@ -93,7 +93,25 @@ class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         val snapshot = _state.value
-        _state.update { it.copy(isRunning = true, status = AgentStatus.PLANNING, streamingText = "", error = null) }
+        val userMessage = ChatMessageRecord("user", text, System.currentTimeMillis())
+        val visibleMessages = snapshot.messages + userMessage
+
+        // Add and persist the user's message immediately. Previously it was only
+        // appended when the agent returned, so it vanished from the conversation
+        // during long-running generations.
+        _state.update {
+            it.copy(
+                messages = visibleMessages,
+                isRunning = true,
+                status = AgentStatus.PLANNING,
+                streamingText = "",
+                error = null,
+            )
+        }
+        persist(snapshot.document, visibleMessages)
+
+        // The orchestrator appends the submitted prompt to its own transcript,
+        // so pass only the pre-submit history to avoid storing it twice.
         val history = snapshot.messages
         val document = snapshot.document
         agentJob = viewModelScope.launch(Dispatchers.Default) {
@@ -139,7 +157,7 @@ class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
                     it.copy(
                         document = result.document,
                         messages = result.messages,
-                        streamingText = if (result.error != null) it.streamingText else "",
+                        streamingText = "",
                         isRunning = false,
                         status = if (result.error != null) AgentStatus.ERROR else AgentStatus.READY,
                         error = result.error,
@@ -147,11 +165,28 @@ class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } catch (cancel: CancellationException) {
                 flushStream(force = true)
-                _state.update { it.copy(isRunning = false, status = AgentStatus.STOPPED) }
+                _state.update {
+                    it.copy(
+                        streamingText = "",
+                        isRunning = false,
+                        status = AgentStatus.STOPPED,
+                    )
+                }
+                val stopped = _state.value
+                persist(stopped.document, stopped.messages)
                 throw cancel
             } catch (t: Throwable) {
                 flushStream(force = true)
-                _state.update { it.copy(isRunning = false, status = AgentStatus.ERROR, error = t.message ?: "Agent failed") }
+                _state.update {
+                    it.copy(
+                        streamingText = "",
+                        isRunning = false,
+                        status = AgentStatus.ERROR,
+                        error = t.message ?: "Agent failed",
+                    )
+                }
+                val failed = _state.value
+                persist(failed.document, failed.messages)
             }
         }
     }
