@@ -240,12 +240,13 @@ class AgentTurnNormalizerTest {
         ).jsonObject
         val result = ToolRegistry.execute("scene.create_node", args, SceneDocument())
         assertTrue(result is ToolOutcome.Ok)
-        val node = (result as ToolOutcome.Ok).document.nodes.single()
+        val document = (result as ToolOutcome.Ok).document
+        val node = document.nodes.single()
         assertEquals(NodeType.PATH, node.type)
         assertEquals(null, node.primitive)
         assertEquals(4, node.path?.points?.size)
         assertEquals(0.06f, node.path?.strokeWidth ?: 0f, 0.001f)
-        assertTrue(AgentCompletionPolicy.qualityIssues("Draw a custom path", SceneDocument(), result.document).isEmpty())
+        assertTrue(AgentCompletionPolicy.qualityIssues("Draw a custom path", SceneDocument(), document).isEmpty())
     }
 
     @Test
