@@ -84,6 +84,8 @@ object ToolSchema {
             put("scale", vec("Local scale"))
             put("color", color("Base color"))
             put("emissiveIntensity", num("0..10"))
+            put("roughness", num("Surface roughness, 0..1"))
+            put("metallic", num("Metallic response, 0..1"))
             put("opacity", num("0..1"))
             put("text", str("Text content for TEXT"))
             put("sizeSp", num("Text size in scene units"))
@@ -104,6 +106,8 @@ object ToolSchema {
             put("scale", vec("New scale"))
             put("color", color("New base color"))
             put("emissiveIntensity", num("New emissive intensity"))
+            put("roughness", num("Surface roughness, 0..1"))
+            put("metallic", num("Metallic response, 0..1"))
             put("opacity", num("0..1"))
             put("visible", boolean("Visibility"))
             put("text", str("New text"))
@@ -131,6 +135,8 @@ object ToolSchema {
             put("intensity", num("0..100"))
             put("position", vec("Position"))
             put("direction", vec("Direction (x,y,z)"))
+            put("range", num("Point/spot light range in scene units"))
+            put("spotAngleDeg", num("Spotlight cone angle in degrees"))
         },
     )
 
@@ -218,7 +224,7 @@ object ToolSchema {
 
     val getState = ToolDef(
         "scene.get_state",
-        "Return a compact JSON representation of the current scene.",
+        "Return the scene inventory, exact text contents and typography, transforms, materials, camera, lighting, environment and animation-track counts for structural quality checks.",
         params { },
     )
 
