@@ -97,13 +97,27 @@ class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
         val history = snapshot.messages
         val document = snapshot.document
         agentJob = viewModelScope.launch(Dispatchers.Default) {
+            val streamBuffer = StringBuilder()
+            var lastStreamFlushNanos = 0L
+            fun flushStream(force: Boolean = false) {
+                val now = System.nanoTime()
+                if (!force && now - lastStreamFlushNanos < 50_000_000L) return
+                val chunk = synchronized(streamBuffer) {
+                    if (streamBuffer.isEmpty()) "" else streamBuffer.toString().also { streamBuffer.setLength(0) }
+                }
+                lastStreamFlushNanos = now
+                if (chunk.isNotEmpty()) {
+                    _state.update { it.copy(streamingText = it.streamingText + chunk) }
+                }
+            }
             val sink = object : AgentSink {
                 override fun onStatus(status: AgentStatus) {
                     _state.update { it.copy(status = status) }
                 }
 
                 override fun onText(delta: String) {
-                    _state.update { it.copy(streamingText = it.streamingText + delta) }
+                    synchronized(streamBuffer) { streamBuffer.append(delta) }
+                    flushStream()
                 }
 
                 override fun onScene(document: SceneDocument) {
@@ -118,22 +132,25 @@ class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
             }
             try {
                 val result = container.orchestrator.run(profile, history, text, document, sink)
+                flushStream(force = true)
                 container.previewState.document = result.document
                 persist(result.document, result.messages)
                 _state.update {
                     it.copy(
                         document = result.document,
                         messages = result.messages,
-                        streamingText = "",
+                        streamingText = if (result.error != null) it.streamingText else "",
                         isRunning = false,
                         status = if (result.error != null) AgentStatus.ERROR else AgentStatus.READY,
                         error = result.error,
                     )
                 }
             } catch (cancel: CancellationException) {
+                flushStream(force = true)
                 _state.update { it.copy(isRunning = false, status = AgentStatus.STOPPED) }
                 throw cancel
             } catch (t: Throwable) {
+                flushStream(force = true)
                 _state.update { it.copy(isRunning = false, status = AgentStatus.ERROR, error = t.message ?: "Agent failed") }
             }
         }
