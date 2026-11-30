@@ -3,10 +3,17 @@ package com.safiir.android
 import com.safiir.android.agent.orchestration.AgentCompletionPolicy
 import com.safiir.android.agent.orchestration.AgentTurnNormalizer
 import com.safiir.android.agent.provider.AssistantTurn
+import com.safiir.android.agent.tools.ToolOutcome
+import com.safiir.android.agent.tools.ToolRegistry
 import com.safiir.android.graphics.document.SceneDocument
 import com.safiir.android.graphics.document.SceneNode
 import com.safiir.android.graphics.document.NodeType
 import com.safiir.android.graphics.document.PrimitiveType
+import com.safiir.android.graphics.document.ParticleSpec
+import com.safiir.android.graphics.document.TextAlign
+import com.safiir.android.graphics.document.TextWeight
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import com.safiir.android.graphics.document.TextSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -106,6 +113,50 @@ class AgentTurnNormalizerTest {
         val initial = SceneDocument(nodes = listOf(SceneNode(id = "existing", primitive = PrimitiveType.SPHERE)))
         assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, initial).isNotEmpty())
         assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, initial.bumpRevision()).isEmpty())
+    }
+
+    @Test
+    fun textToolAppliesProfessionalTypographyOptions() {
+        val args = Json.parseToJsonElement(
+            """{"id":"wordmark","type":"TEXT","text":"SAFIIR","sizeSp":144,"textAlign":"CENTER","textWeight":"BOLD","tracking":3.5,"lineHeight":1.0}"""
+        ).jsonObject
+        val result = ToolRegistry.execute("scene.create_node", args, SceneDocument())
+        assertTrue(result is ToolOutcome.Ok)
+        val spec = (result as ToolOutcome.Ok).document.nodes.single().text!!
+        assertEquals(144f, spec.sizeSp)
+        assertEquals(TextAlign.CENTER, spec.align)
+        assertEquals(TextWeight.BOLD, spec.weight)
+        assertEquals(3.5f, spec.tracking)
+        assertEquals(1f, spec.lineHeight)
+    }
+
+    @Test
+    fun pointLightParametersArePreserved() {
+        val args = Json.parseToJsonElement(
+            """{"id":"key","type":"POINT","range":18,"spotAngleDeg":42,"position":{"x":2,"y":4,"z":3}}"""
+        ).jsonObject
+        val result = ToolRegistry.execute("scene.add_light", args, SceneDocument())
+        assertTrue(result is ToolOutcome.Ok)
+        val light = (result as ToolOutcome.Ok).document.lights.single()
+        assertEquals(18f, light.range)
+        assertEquals(42f, light.spotAngleDeg)
+        assertEquals(2f, light.position.x)
+    }
+
+    @Test
+    fun particleQualityGateRejectsOvercrowdedDust() {
+        val initial = SceneDocument()
+        val scene = initial.copy(
+            nodes = listOf(
+                SceneNode(
+                    id = "dust",
+                    type = NodeType.PARTICLES,
+                    particles = ParticleSpec(count = 420),
+                )
+            )
+        )
+        val issues = AgentCompletionPolicy.qualityIssues("Create a cinematic logo", initial, scene)
+        assertTrue(issues.any { it.contains("420 particles") })
     }
 
 }
