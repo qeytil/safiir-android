@@ -14,6 +14,7 @@ import com.safiir.android.graphics.document.LightType
 import com.safiir.android.graphics.document.Material
 import com.safiir.android.graphics.document.NodeType
 import com.safiir.android.graphics.document.ParticleSpec
+import com.safiir.android.graphics.document.PathSpec
 import com.safiir.android.graphics.document.PrimitiveType
 import com.safiir.android.graphics.document.ProjectFormat
 import com.safiir.android.graphics.document.Projection
@@ -110,7 +111,8 @@ object ToolRegistry {
         if (editor.document.nodes.any { it.id == id }) throw IllegalArgumentException("Node id already exists: " + id)
         val type = enumOr(JsonArgs.str(args, "type"), NodeType.PRIMITIVE)
         val primitive = when (type) {
-            NodeType.PRIMITIVE, NodeType.LINE, NodeType.PATH -> enumOr(JsonArgs.str(args, "primitive"), PrimitiveType.BOX)
+            NodeType.PRIMITIVE, NodeType.LINE -> enumOr(JsonArgs.str(args, "primitive"), PrimitiveType.BOX)
+            NodeType.PATH -> null
             else -> null
         }
         val color = JsonArgs.color(args, "color")
@@ -127,6 +129,16 @@ object ToolRegistry {
         } else {
             null
         }
+        val pathSpec = if (type == NodeType.PATH) {
+            val points = JsonArgs.arr(args, "points")?.mapNotNull { item ->
+                JsonArgs.vecFromArray(item as? kotlinx.serialization.json.JsonArray)
+            } ?: emptyList()
+            PathSpec(
+                points = points,
+                strokeWidth = JsonArgs.float(args, "strokeWidth") ?: 0.04f,
+                closed = JsonArgs.bool(args, "closed") ?: false,
+            )
+        } else null
         val node = SceneNode(
             id = id,
             name = JsonArgs.str(args, "name") ?: "",
@@ -146,6 +158,7 @@ object ToolRegistry {
                 metallic = (JsonArgs.float(args, "metallic") ?: 0f).coerceIn(0f, 1f),
             ),
             text = text,
+            path = pathSpec,
         )
         editor.upsertNode(node)
         return buildJsonObject { put("ok", true); put("id", id); put("revision", editor.document.revision) }
