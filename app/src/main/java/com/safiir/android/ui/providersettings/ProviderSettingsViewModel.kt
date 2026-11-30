@@ -97,6 +97,10 @@ class ProviderSettingsViewModel(private val container: AppContainer) : ViewModel
             return
         }
         val st = container.providers.load()
+        if (st.profiles.any { it.id != s.selectedId && it.name.equals(s.formName.trim(), ignoreCase = true) }) {
+            _state.update { it.copy(validationErrors = listOf("A provider with that name already exists")) }
+            return
+        }
         val existing = st.profiles.firstOrNull { it.id == s.selectedId }
         val profile = if (existing != null) {
             existing.copy(
@@ -163,6 +167,34 @@ class ProviderSettingsViewModel(private val container: AppContainer) : ViewModel
         _state.update { it.copy(statusMessage = "Key added") }
     }
 
+    fun renameKey(keyId: String, newLabel: String) {
+        val pid = _state.value.selectedId ?: return
+        if (newLabel.isBlank()) return
+        val st = container.providers.load()
+        val profile = st.profiles.firstOrNull { it.id == pid } ?: return
+        val updated = profile.copy(keys = profile.keys.map { if (it.id == keyId) it.copy(label = newLabel.trim()) else it })
+        container.providers.save(st.copy(profiles = st.profiles.map { if (it.id == pid) updated else it }))
+        applyStore(container.providers.load(), pid)
+        _state.update { it.copy(statusMessage = "Key renamed") }
+    }
+
+    fun replaceKeySecret(keyId: String, secret: String) {
+        val pid = _state.value.selectedId ?: return
+        val st = container.providers.load()
+        val profile = st.profiles.firstOrNull { it.id == pid } ?: return
+        val ok = container.providers.setSecret(keyId, secret)
+        if (!ok) {
+            _state.update { it.copy(statusMessage = "Keystore unavailable; key not saved") }
+            return
+        }
+        val updated = profile.copy(keys = profile.keys.map {
+            if (it.id == keyId) it.copy(state = KeyState.AVAILABLE, lastErrorCategory = null) else it
+        })
+        container.providers.save(st.copy(profiles = st.profiles.map { if (it.id == pid) updated else it }))
+        applyStore(container.providers.load(), pid)
+        _state.update { it.copy(statusMessage = "Key replaced") }
+    }
+
     fun deleteKey(keyId: String) {
         val pid = _state.value.selectedId ?: return
         val st = container.providers.load()
@@ -211,5 +243,16 @@ class ProviderSettingsViewModel(private val container: AppContainer) : ViewModel
             _state.update { it.copy(busy = false, keyTest = it.keyTest + (keyId to label)) }
             applyStore(container.providers.load(), pid)
         }
+    }
+
+    fun testConnection() {
+        val pid = _state.value.selectedId ?: return
+        val profile = container.providers.load().profiles.firstOrNull { it.id == pid } ?: return
+        val key = profile.keys.sortedBy { it.priority }.firstOrNull()
+        if (key == null) {
+            _state.update { it.copy(statusMessage = "Add a key before testing") }
+            return
+        }
+        testKey(key.id)
     }
 }
