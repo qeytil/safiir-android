@@ -233,7 +233,6 @@ class AgentTurnNormalizerTest {
         assertEquals(com.safiir.android.graphics.document.MAX_DURATION_MS, node.endMs)
     }
 
-}
     @Test
     fun agentCanCreateRenderableVectorPath() {
         val args = Json.parseToJsonElement(
