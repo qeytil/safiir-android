@@ -9,6 +9,7 @@ import com.safiir.android.data.ProviderStore
 import com.safiir.android.export.VideoExporter
 import com.safiir.android.graphics.preview.PreviewState
 import com.safiir.android.platform.DeviceCapabilities
+import com.safiir.android.platform.ThermalMonitor
 import com.safiir.android.security.SecretRepository
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -31,5 +32,6 @@ class AppContainer(context: Context) {
     val orchestrator = AgentOrchestrator(gateway, projects)
     val exporter = VideoExporter(appContext)
     val device = DeviceCapabilities(appContext)
+    val thermal = ThermalMonitor(appContext)
     val previewState = PreviewState()
 }

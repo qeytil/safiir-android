@@ -36,6 +36,7 @@ data class WorkspaceUiState(
     val error: String? = null,
     val hasProvider: Boolean = false,
     val export: ExportUiState = ExportUiState.Idle,
+    val thermalWarning: String? = null,
 )
 
 class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
@@ -52,6 +53,20 @@ class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         restore()
+        container.thermal.start {
+            clock.pause()
+            _state.update {
+                it.copy(
+                    thermalWarning = "Device is hot. Preview paused to protect stability.",
+                    status = AgentStatus.STOPPED,
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        container.thermal.stop()
+        super.onCleared()
     }
 
     private fun restore() {
@@ -181,12 +196,22 @@ class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun cancelExport() {
+        exportJob?.cancel()
+        exportJob = null
+        _state.update { it.copy(export = ExportUiState.Idle) }
+    }
+
     fun clearExport() {
         _state.update { it.copy(export = ExportUiState.Idle) }
     }
 
     fun clearError() {
         _state.update { it.copy(error = null) }
+    }
+
+    fun clearThermalWarning() {
+        _state.update { it.copy(thermalWarning = null) }
     }
 
     private fun persist(document: SceneDocument, messages: List<ChatMessageRecord>) {
