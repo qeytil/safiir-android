@@ -13,6 +13,7 @@ import com.safiir.android.graphics.document.ParticleSpec
 import com.safiir.android.graphics.document.TextAlign
 import com.safiir.android.graphics.document.TextWeight
 import com.safiir.android.graphics.engine.GlShaders
+import com.safiir.android.graphics.engine.MeshBuilder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import com.safiir.android.graphics.document.TextSpec
@@ -233,3 +234,43 @@ class AgentTurnNormalizerTest {
     }
 
 }
+    @Test
+    fun agentCanCreateRenderableVectorPath() {
+        val args = Json.parseToJsonElement(
+            """{"id":"route","type":"PATH","points":[[-1,0,0],[-0.5,0.8,0],[0.5,0.8,0],[1,0,0]],"strokeWidth":0.06,"color":{"r":0.2,"g":0.8,"b":1}}"""
+        ).jsonObject
+        val result = ToolRegistry.execute("scene.create_node", args, SceneDocument())
+        assertTrue(result is ToolOutcome.Ok)
+        val node = (result as ToolOutcome.Ok).document.nodes.single()
+        assertEquals(NodeType.PATH, node.type)
+        assertEquals(null, node.primitive)
+        assertEquals(4, node.path?.points?.size)
+        assertEquals(0.06f, node.path?.strokeWidth ?: 0f, 0.001f)
+        assertTrue(AgentCompletionPolicy.qualityIssues("Draw a custom path", SceneDocument(), result.document).isEmpty())
+    }
+
+    @Test
+    fun vectorPathTessellationProducesTriangleMesh() {
+        val data = MeshBuilder.buildPath(
+            listOf(
+                com.safiir.android.graphics.document.Vec3(-1f, 0f, 0f),
+                com.safiir.android.graphics.document.Vec3(0f, 1f, 0f),
+                com.safiir.android.graphics.document.Vec3(1f, 0f, 0f),
+            ),
+            strokeWidth = 0.1f,
+            closed = false,
+        )
+        assertEquals(36, data.vertices.size)
+        assertEquals(12, data.indices.size)
+        assertTrue(data.vertices.all { it.isFinite() })
+    }
+
+    @Test
+    fun malformedVectorPathIsRejected() {
+        val args = Json.parseToJsonElement(
+            """{"id":"bad-path","type":"PATH","points":[[0,0,0]],"strokeWidth":0.1}"""
+        ).jsonObject
+        val result = ToolRegistry.execute("scene.create_node", args, SceneDocument())
+        assertTrue(result is ToolOutcome.Err)
+    }
+
