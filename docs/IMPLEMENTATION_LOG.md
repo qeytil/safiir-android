@@ -26,6 +26,13 @@ The authoring environment is an Android phone shell without JDK/Gradle/git. Sour
 | 6 Export | Done (code) | MediaCodec/MediaMuxer H.264, MediaStore publish, profiles, progress, cancel, Play/Share. |
 | 7 Hardening + release | Partial | CI green; 10x cycle/thermal/memory/secret-scan and tag still pending (need device). |
 
+## Storyboard quality gate for video briefs
+
+- The agent prompt now requires an opening hook, development beats and a resolved ending/CTA for ads, explainers, documentaries and promotional videos.
+- Completion validation rejects these video briefs when they contain fewer than three visible text beats, fewer than three supporting visual layers, or no staggered text timing. The orchestrator feeds the failed checks back to the agent for a corrective tool-call pass.
+- Added unit tests for weak one-object/title outputs and a valid staggered narrative structure.
+- This is a structural floor, not a semantic visual-review system: rendered-frame relevance, layout quality and actual storytelling still need visual inspection.
+
 ## Vector path layer milestone
 
 - Added serializable `PathSpec` geometry for local-space polyline strokes.
