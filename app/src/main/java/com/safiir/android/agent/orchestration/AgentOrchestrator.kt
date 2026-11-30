@@ -80,7 +80,7 @@ internal object AgentCompletionPolicy {
         val visibleText = current.nodes
             .filter { it.visible && it.type == NodeType.TEXT }
             .mapNotNull { it.text?.text?.takeIf(String::isNotBlank) }
-        val allText = visibleText.joinToString("\\n")
+        val allText = visibleText.joinToString("\n")
         if (typographyIntent.containsMatchIn(prompt) && visibleText.isEmpty()) {
             issues += "The brief asks for a title, logo, wordmark or typography, but the scene has no visible text node."
         }
