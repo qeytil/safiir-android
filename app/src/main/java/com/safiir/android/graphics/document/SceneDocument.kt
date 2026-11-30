@@ -125,6 +125,9 @@ data class SceneNode(
     val rotation: Vec3 = Vec3(0f, 0f, 0f),
     val scale: Vec3 = Vec3(1f, 1f, 1f),
     val visible: Boolean = true,
+    // Timeline in/out points, in composition milliseconds (end is exclusive).
+    val startMs: Int = 0,
+    val endMs: Int = MAX_DURATION_MS,
     val material: Material = Material(),
     val text: TextSpec? = null,
     val mesh: MeshSpec? = null,
