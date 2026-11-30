@@ -8,6 +8,7 @@ import com.safiir.android.graphics.document.LightType
 import com.safiir.android.graphics.document.NodeType
 import com.safiir.android.graphics.document.PrimitiveType
 import com.safiir.android.graphics.document.Projection
+import com.safiir.android.graphics.document.PathSpec
 import com.safiir.android.graphics.document.TextSpec
 
 class GlSceneRenderer {
@@ -20,6 +21,7 @@ class GlSceneRenderer {
     private var initialized = false
 
     private val meshCache = HashMap<PrimitiveType, GlMesh>()
+    private val pathMeshCache = HashMap<String, Pair<PathSpec, GlMesh>>()
     private val textCache = HashMap<String, Int>()
     private val textAspect = HashMap<Int, Float>()
 
@@ -91,8 +93,11 @@ class GlSceneRenderer {
     private fun drawMeshes(scene: EvaluatedScene, viewProj: FloatArray) {
         val meshNodes = scene.nodes.filter {
             it.node.visible && it.node.type != NodeType.TEXT && it.node.type != NodeType.PARTICLES &&
-                it.node.type != NodeType.GROUP && it.node.primitive != null
+                it.node.type != NodeType.GROUP && (it.node.primitive != null || (it.node.type == NodeType.PATH && it.node.path != null))
         }
+        val activePathIds = meshNodes.filter { it.node.type == NodeType.PATH }.map { it.node.id }.toSet()
+        val stalePathIds = pathMeshCache.keys.filter { it !in activePathIds }
+        for (id in stalePathIds) pathMeshCache.remove(id)?.second?.let(::deleteMesh)
         if (meshNodes.isEmpty()) return
         GLES30.glUseProgram(meshProgram)
         setMeshEnvironment(scene)
@@ -100,15 +105,30 @@ class GlSceneRenderer {
         val uModel = GLES30.glGetUniformLocation(meshProgram, "uModel")
         val uColor = GLES30.glGetUniformLocation(meshProgram, "uColor")
         val uEmissive = GLES30.glGetUniformLocation(meshProgram, "uEmissive")
+        val uMetallic = GLES30.glGetUniformLocation(meshProgram, "uMetallic")
+        val uRoughness = GLES30.glGetUniformLocation(meshProgram, "uRoughness")
         for (node in meshNodes) {
-            val type = node.node.primitive!!
-            val mesh = meshCache.getOrPut(type) { uploadMesh(type) }
+            val pathSpec = if (node.node.type == NodeType.PATH) node.node.path else null
+            val mesh = if (pathSpec != null) {
+                val cached = pathMeshCache[node.node.id]
+                if (cached != null && cached.first == pathSpec) cached.second else {
+                    cached?.second?.let(::deleteMesh)
+                    uploadMesh(MeshBuilder.buildPath(pathSpec.points, pathSpec.strokeWidth, pathSpec.closed)).also {
+                        pathMeshCache[node.node.id] = pathSpec to it
+                    }
+                }
+            } else {
+                val type = node.node.primitive ?: continue
+                meshCache.getOrPut(type) { uploadMesh(type) }
+            }
             val mvp = Mat4.multiply(viewProj, node.worldMatrix)
             GLES30.glUniformMatrix4fv(uMVP, 1, false, mvp, 0)
             GLES30.glUniformMatrix4fv(uModel, 1, false, node.worldMatrix, 0)
             val c = node.color
             GLES30.glUniform4f(uColor, c.r, c.g, c.b, (node.opacity * c.a).coerceIn(0f, 1f))
             GLES30.glUniform1f(uEmissive, node.emissiveIntensity)
+            if (uMetallic >= 0) GLES30.glUniform1f(uMetallic, node.node.material.metallic.coerceIn(0f, 1f))
+            if (uRoughness >= 0) GLES30.glUniform1f(uRoughness, node.node.material.roughness.coerceIn(0f, 1f))
             GLES30.glBindVertexArray(mesh.vao)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
             GLES30.glBindVertexArray(0)
@@ -121,7 +141,11 @@ class GlSceneRenderer {
         var ag = env.ambientColor.g * env.ambientIntensity
         var ab = env.ambientColor.b * env.ambientIntensity
         val dirs = FloatArray(12)
+        val positions = FloatArray(12)
         val colors = FloatArray(12)
+        val ranges = FloatArray(4)
+        val spotCosines = FloatArray(4)
+        val types = IntArray(4)
         var count = 0
         for (l in scene.lights) {
             if (l.type == LightType.AMBIENT) {
@@ -131,14 +155,24 @@ class GlSceneRenderer {
                 continue
             }
             if (count >= 4) break
-            var d = l.direction.normalized()
-            if (d.length() < 1e-5f) d = l.position.normalized()
+            val d = l.direction.normalized()
             dirs[count * 3] = d.x
             dirs[count * 3 + 1] = d.y
             dirs[count * 3 + 2] = d.z
+            positions[count * 3] = l.position.x
+            positions[count * 3 + 1] = l.position.y
+            positions[count * 3 + 2] = l.position.z
             colors[count * 3] = l.color.r * l.intensity
             colors[count * 3 + 1] = l.color.g * l.intensity
             colors[count * 3 + 2] = l.color.b * l.intensity
+            ranges[count] = l.range.coerceAtLeast(0.01f)
+            spotCosines[count] = Math.cos(Math.toRadians((l.spotAngleDeg * 0.5f).toDouble())).toFloat()
+            types[count] = when (l.type) {
+                LightType.DIRECTIONAL -> 0
+                LightType.POINT -> 1
+                LightType.SPOT -> 2
+                LightType.AMBIENT -> 0
+            }
             count++
         }
         val uAmbient = GLES30.glGetUniformLocation(meshProgram, "uAmbient")
@@ -147,8 +181,16 @@ class GlSceneRenderer {
         if (uLightCount >= 0) GLES30.glUniform1i(uLightCount, count)
         val uDirs = GLES30.glGetUniformLocation(meshProgram, "uLightDir[0]")
         if (uDirs >= 0) GLES30.glUniform3fv(uDirs, 4, dirs, 0)
+        val uPositions = GLES30.glGetUniformLocation(meshProgram, "uLightPos[0]")
+        if (uPositions >= 0) GLES30.glUniform3fv(uPositions, 4, positions, 0)
         val uColors = GLES30.glGetUniformLocation(meshProgram, "uLightColor[0]")
         if (uColors >= 0) GLES30.glUniform3fv(uColors, 4, colors, 0)
+        val uRanges = GLES30.glGetUniformLocation(meshProgram, "uLightRange[0]")
+        if (uRanges >= 0) GLES30.glUniform1fv(uRanges, 4, ranges, 0)
+        val uSpotCos = GLES30.glGetUniformLocation(meshProgram, "uSpotCos[0]")
+        if (uSpotCos >= 0) GLES30.glUniform1fv(uSpotCos, 4, spotCosines, 0)
+        val uTypes = GLES30.glGetUniformLocation(meshProgram, "uLightType[0]")
+        if (uTypes >= 0) GLES30.glUniform1iv(uTypes, 4, types, 0)
         val cam = scene.camera
         val uCam = GLES30.glGetUniformLocation(meshProgram, "uCamPos")
         if (uCam >= 0) GLES30.glUniform3f(uCam, cam.position.x, cam.position.y, cam.position.z)
@@ -202,22 +244,35 @@ class GlSceneRenderer {
         val uSize = GLES30.glGetUniformLocation(particleProgram, "uSize")
         GLES30.glUniformMatrix4fv(uMVP, 1, false, viewProj, 0)
         GLES30.glBindVertexArray(particleVao)
+        // Decorative particles should blend over geometry without writing depth,
+        // so a dust cloud cannot turn into an opaque wall in front of the subject.
+        GLES30.glDepthMask(false)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
         for (node in nodes) {
             val spec = node.node.particles ?: continue
             val positions = ParticleMath.compute(spec, scene.timeMs, node.worldMatrix)
             if (positions.isEmpty()) continue
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, particleVbo)
             GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, positions.size * 4, positions.toFloatBuffer())
-            val c = spec.color
-            GLES30.glUniform4f(uColor, c.r, c.g, c.b, c.a)
-            GLES30.glUniform1f(uSize, (spec.size * 40f).coerceIn(1f, 64f))
+            val color = spec.color
+            GLES30.glUniform4f(uColor, color.r, color.g, color.b, color.a.coerceIn(0f, 0.75f))
+            GLES30.glUniform1f(uSize, (spec.size * 24f).coerceIn(1f, 24f))
             GLES30.glDrawArrays(GLES30.GL_POINTS, 0, positions.size / 3)
         }
+        GLES30.glDepthMask(true)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glBindVertexArray(0)
     }
 
-    private fun uploadMesh(type: PrimitiveType): GlMesh {
-        val data = MeshBuilder.build(type)
+    private fun deleteMesh(mesh: GlMesh) {
+        GLES30.glDeleteBuffers(1, intArrayOf(mesh.vbo), 0)
+        GLES30.glDeleteBuffers(1, intArrayOf(mesh.ebo), 0)
+        GLES30.glDeleteVertexArrays(1, intArrayOf(mesh.vao), 0)
+    }
+
+    private fun uploadMesh(type: PrimitiveType): GlMesh = uploadMesh(MeshBuilder.build(type))
+
+    private fun uploadMesh(data: MeshData): GlMesh {
         val vao = createVao()
         val vbo = createBuffer()
         val ebo = createBuffer()
@@ -263,12 +318,10 @@ class GlSceneRenderer {
 
     fun release() {
         if (!initialized) return
-        for (m in meshCache.values) {
-            GLES30.glDeleteBuffers(1, intArrayOf(m.vbo), 0)
-            GLES30.glDeleteBuffers(1, intArrayOf(m.ebo), 0)
-            GLES30.glDeleteVertexArrays(1, intArrayOf(m.vao), 0)
-        }
+        for (m in meshCache.values) deleteMesh(m)
         meshCache.clear()
+        for ((_, cached) in pathMeshCache.values) deleteMesh(cached)
+        pathMeshCache.clear()
         for (t in textCache.values) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         textCache.clear()
         textAspect.clear()

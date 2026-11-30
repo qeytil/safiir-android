@@ -95,7 +95,7 @@ object SceneEvaluator {
 
         val prelim = doc.nodes.map { n ->
             EvaluatedNode(
-                node = n,
+                node = n.copy(visible = n.visible && t >= n.startMs && t < n.endMs),
                 position = nodePos[n.id] ?: n.position,
                 rotation = nodeRot[n.id] ?: n.rotation,
                 scale = nodeScale[n.id] ?: n.scale,

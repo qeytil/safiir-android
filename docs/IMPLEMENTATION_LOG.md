@@ -26,6 +26,30 @@ The authoring environment is an Android phone shell without JDK/Gradle/git. Sour
 | 6 Export | Done (code) | MediaCodec/MediaMuxer H.264, MediaStore publish, profiles, progress, cancel, Play/Share. |
 | 7 Hardening + release | Partial | CI green; 10x cycle/thermal/memory/secret-scan and tag still pending (need device). |
 
+## Storyboard quality gate for video briefs
+
+- The agent prompt now requires an opening hook, development beats and a resolved ending/CTA for ads, explainers, documentaries and promotional videos.
+- Completion validation rejects these video briefs when they contain fewer than three visible text beats, fewer than three supporting visual layers, or no staggered text timing. The orchestrator feeds the failed checks back to the agent for a corrective tool-call pass.
+- Added unit tests for weak one-object/title outputs and a valid staggered narrative structure.
+- This is a structural floor, not a semantic visual-review system: rendered-frame relevance, layout quality and actual storytelling still need visual inspection.
+
+## Vector path layer milestone
+
+- Added serializable `PathSpec` geometry for local-space polyline strokes.
+- Added bounded path creation through `scene.create_node` (`2..128` points, finite coordinates, bounded stroke width).
+- CPU tessellation produces triangle ribbons; the OpenGL renderer caches GPU meshes by layer and geometry and releases stale path meshes.
+- Scene inspection reports path point count, stroke width and closed state; completion validation recognizes paths as renderable content.
+- Added unit tests for agent path creation, malformed path rejection and tessellation output.
+- This is a polyline-stroke foundation, not yet cubic Bézier editing, fills, advanced joins/caps, masks or track mattes.
+
+## After Effects-inspired composition foundation
+
+- Added backward-compatible timeline in/out points to scene layers (`startMs`, `endMs`).
+- The deterministic evaluator now hides layers outside their active composition interval; preview and export both consume this evaluated scene.
+- Agent tools can create and update timed layers, and scene inspection reports their timing.
+- Document validation rejects invalid layer intervals.
+- See `docs/MOTION_DESIGN_ENGINE_ROADMAP.md` for the staged professional motion-design engine roadmap. This is the first vertical slice; it is not full After Effects parity.
+
 ## P0 hardening closed in this pass
 
 - `Retry-After` header parsed into the rate-limit cooldown (seconds or HTTP date).

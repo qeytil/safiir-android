@@ -20,6 +20,16 @@ object DocumentValidator {
             if (!n.position.isFinite() || !n.rotation.isFinite() || !n.scale.isFinite()) {
                 issues += Issue("node.${n.id}.transform", "non-finite transform")
             }
+            if (n.startMs !in 0..MAX_DURATION_MS || n.endMs !in 1..MAX_DURATION_MS || n.endMs <= n.startMs) {
+                issues += Issue("node.${n.id}.timing", "layer in/out points must be within the composition and end after start")
+            }
+            val path = n.path
+            if (n.type == NodeType.PATH) {
+                if (path == null || path.points.size !in 2..128) issues += Issue("node.${n.id}.path.points", "path requires 2..128 points")
+                if (path != null && (path.points.any { !it.isFinite() } || !path.strokeWidth.isFinite() || path.strokeWidth !in 0.001f..1f)) {
+                    issues += Issue("node.${n.id}.path", "path points must be finite and stroke width must be 0.001..1")
+                }
+            }
             val ps = n.particles
             if (ps != null) {
                 if (ps.count !in 0..MAX_PARTICLES) issues += Issue("node.${n.id}.particles.count", "particle count out of range")

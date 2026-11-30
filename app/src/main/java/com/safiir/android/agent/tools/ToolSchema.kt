@@ -49,7 +49,8 @@ object ToolSchema {
         if (required.isNotEmpty()) putJsonArray("required") { required.forEach { add(it) } }
     }
 
-    val all: List<ToolDef> by lazy { listOf(getSummary, setFormat, createNode, updateNode, deleteNode, addLight, setCamera, setEnvironment, addTrack, createParticles, setEffect, getState, renderPreview, saveCheckpoint) }
+    // GLOW and vignette are not yet implemented in the local render pass; do not advertise tools that would only store invisible effect metadata.
+    val all: List<ToolDef> by lazy { listOf(getSummary, setFormat, createNode, updateNode, deleteNode, addLight, setCamera, setEnvironment, addTrack, createParticles, getState, renderPreview, saveCheckpoint) }
 
     val getSummary = ToolDef(
         "project.get_summary",
@@ -81,11 +82,27 @@ object ToolSchema {
             put("position", vec("Local position"))
             put("rotation", vec("Local rotation in degrees"))
             put("scale", vec("Local scale"))
+            put("startMs", integer("Timeline in point in milliseconds, inclusive"))
+            put("endMs", integer("Timeline out point in milliseconds, exclusive"))
             put("color", color("Base color"))
             put("emissiveIntensity", num("0..10"))
+            put("roughness", num("Surface roughness, 0..1"))
+            put("metallic", num("Metallic response, 0..1"))
             put("opacity", num("0..1"))
             put("text", str("Text content for TEXT"))
-            put("sizeSp", num("Text size"))
+            put("sizeSp", num("Text size in scene units"))
+            put("textAlign", enm("Text alignment", "LEFT", "CENTER", "RIGHT"))
+            put("textWeight", enm("Typeface weight", "NORMAL", "MEDIUM", "BOLD"))
+            put("tracking", num("Letter spacing adjustment"))
+            put("lineHeight", num("Line-height multiplier, 0.8..2.0"))
+            put("points", buildJsonObject {
+                put("type", "array")
+                put("description", "Local-space PATH points as [x,y,z] arrays; supply 2..128 points in drawing order")
+                putJsonObject("items") { put("type", "array"); putJsonArray("items") { add("number") }; put("minItems", 3); put("maxItems", 3) }
+                put("minItems", 2); put("maxItems", 128)
+            })
+            put("strokeWidth", num("PATH stroke width in local units, 0.001..1"))
+            put("closed", boolean("Close the PATH loop"))
         },
     )
 
@@ -99,9 +116,18 @@ object ToolSchema {
             put("scale", vec("New scale"))
             put("color", color("New base color"))
             put("emissiveIntensity", num("New emissive intensity"))
+            put("roughness", num("Surface roughness, 0..1"))
+            put("metallic", num("Metallic response, 0..1"))
             put("opacity", num("0..1"))
             put("visible", boolean("Visibility"))
+            put("startMs", integer("Timeline in point in milliseconds, inclusive"))
+            put("endMs", integer("Timeline out point in milliseconds, exclusive"))
             put("text", str("New text"))
+            put("sizeSp", num("New text size in scene units"))
+            put("textAlign", enm("Text alignment", "LEFT", "CENTER", "RIGHT"))
+            put("textWeight", enm("Typeface weight", "NORMAL", "MEDIUM", "BOLD"))
+            put("tracking", num("Letter spacing adjustment"))
+            put("lineHeight", num("Line-height multiplier, 0.8..2.0"))
         },
     )
 
@@ -121,6 +147,8 @@ object ToolSchema {
             put("intensity", num("0..100"))
             put("position", vec("Position"))
             put("direction", vec("Direction (x,y,z)"))
+            put("range", num("Point/spot light range in scene units"))
+            put("spotAngleDeg", num("Spotlight cone angle in degrees"))
         },
     )
 
@@ -208,7 +236,7 @@ object ToolSchema {
 
     val getState = ToolDef(
         "scene.get_state",
-        "Return a compact JSON representation of the current scene.",
+        "Return the scene inventory, exact text contents and typography, transforms, materials, camera, lighting, environment and animation-track counts for structural quality checks.",
         params { },
     )
 

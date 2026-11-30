@@ -21,8 +21,14 @@ class PreviewGlView(context: Context, private val state: PreviewState) : GLSurfa
     init {
         setEGLContextClientVersion(3)
         setRenderer(PreviewRenderer(state))
-        renderMode = RENDERMODE_CONTINUOUSLY
+        renderMode = RENDERMODE_WHEN_DIRTY
         preserveEGLContextOnPause = true
+    }
+
+    fun setPlaybackActive(active: Boolean) {
+        val targetMode = if (active) RENDERMODE_CONTINUOUSLY else RENDERMODE_WHEN_DIRTY
+        if (renderMode != targetMode) renderMode = targetMode
+        if (!active) requestRender()
     }
 }
 

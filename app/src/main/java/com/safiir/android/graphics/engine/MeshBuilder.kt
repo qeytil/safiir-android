@@ -1,12 +1,40 @@
 package com.safiir.android.graphics.engine
 
 import com.safiir.android.graphics.document.PrimitiveType
+import com.safiir.android.graphics.document.Vec3
 import kotlin.math.cos
 import kotlin.math.sin
 
 class MeshData(val vertices: FloatArray, val indices: IntArray)
 
 object MeshBuilder {
+
+    fun buildPath(points: List<Vec3>, strokeWidth: Float, closed: Boolean): MeshData {
+        if (points.size < 2) return MeshData(FloatArray(0), IntArray(0))
+        val half = (strokeWidth.coerceIn(0.001f, 1f)) * 0.5f
+        val vertices = ArrayList<Float>(points.size * 12)
+        val indices = ArrayList<Int>((points.size - 1) * 6)
+        val segmentCount = if (closed) points.size else points.size - 1
+        for (i in 0 until points.size) {
+            val prev = points[if (i == 0) if (closed) points.lastIndex else 0 else i - 1]
+            val next = points[if (i == points.lastIndex) if (closed) 0 else points.lastIndex else i + 1]
+            val dx = next.x - prev.x
+            val dy = next.y - prev.y
+            val length = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(0.00001f)
+            val nx = -dy / length * half
+            val ny = dx / length * half
+            val p = points[i]
+            vertices.add(p.x + nx); vertices.add(p.y + ny); vertices.add(p.z); vertices.add(0f); vertices.add(0f); vertices.add(1f)
+            vertices.add(p.x - nx); vertices.add(p.y - ny); vertices.add(p.z); vertices.add(0f); vertices.add(0f); vertices.add(1f)
+        }
+        for (i in 0 until segmentCount) {
+            val a = i * 2
+            val b = ((i + 1) % points.size) * 2
+            indices.add(a); indices.add(a + 1); indices.add(b)
+            indices.add(a + 1); indices.add(b + 1); indices.add(b)
+        }
+        return MeshData(vertices.toFloatArray(), indices.toIntArray())
+    }
 
     fun build(type: PrimitiveType): MeshData = when (type) {
         PrimitiveType.PLANE -> plane()
