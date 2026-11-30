@@ -12,6 +12,7 @@ import com.safiir.android.graphics.document.PrimitiveType
 import com.safiir.android.graphics.document.ParticleSpec
 import com.safiir.android.graphics.document.TextAlign
 import com.safiir.android.graphics.document.TextWeight
+import com.safiir.android.graphics.engine.GlShaders
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import com.safiir.android.graphics.document.TextSpec
@@ -157,6 +158,14 @@ class AgentTurnNormalizerTest {
         )
         val issues = AgentCompletionPolicy.qualityIssues("Create a cinematic logo", initial, scene)
         assertTrue(issues.any { it.contains("420 particles") })
+    }
+
+    @Test
+    fun glslSourcesContainRealLineBreaksForRuntimeShaderCompilation() {
+        assertTrue(GlShaders.MESH_FS.contains("\\nprecision"))
+        assertTrue(GlShaders.PARTICLE_FS.contains("\\nprecision"))
+        assertFalse(GlShaders.MESH_FS.contains("\\\\nprecision"))
+        assertFalse(GlShaders.PARTICLE_FS.contains("\\\\nprecision"))
     }
 
 }
