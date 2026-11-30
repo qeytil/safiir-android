@@ -60,9 +60,19 @@ internal object AgentCompletionPolicy {
     )
     private val quotedPhrase = Regex("[\\\"“]([^\\\"”]{2,})[\\\"”]|'([^']{2,})'")
 
+    private fun hasVisibleRenderableContent(document: SceneDocument): Boolean = document.nodes.any { node ->
+        if (!node.visible) return@any false
+        when (node.type) {
+            NodeType.PRIMITIVE, NodeType.LINE, NodeType.PATH -> node.primitive != null
+            NodeType.TEXT -> !node.text?.text.isNullOrBlank()
+            NodeType.PARTICLES -> (node.particles?.count ?: 0) > 0
+            NodeType.GROUP -> false
+        }
+    }
+
     fun requiresDocumentChange(initial: SceneDocument, current: SceneDocument): Boolean {
-        return if (initial.nodes.isEmpty()) {
-            current.nodes.none { it.visible && it.type != NodeType.GROUP }
+        return if (!hasVisibleRenderableContent(initial)) {
+            !hasVisibleRenderableContent(current)
         } else {
             current.revision == initial.revision
         }
@@ -70,8 +80,11 @@ internal object AgentCompletionPolicy {
 
     fun qualityIssues(prompt: String, initial: SceneDocument, current: SceneDocument): List<String> {
         val issues = mutableListOf<String>()
+        if (!hasVisibleRenderableContent(current)) {
+            issues += "The scene contains no visible renderable content."
+        }
         if (requiresDocumentChange(initial, current)) {
-            issues += if (initial.nodes.isEmpty()) {
+            issues += if (!hasVisibleRenderableContent(initial)) {
                 "The new project has no visible scene content."
             } else {
                 "The requested edit did not change the scene."
