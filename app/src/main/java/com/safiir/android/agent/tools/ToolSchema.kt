@@ -85,7 +85,11 @@ object ToolSchema {
             put("emissiveIntensity", num("0..10"))
             put("opacity", num("0..1"))
             put("text", str("Text content for TEXT"))
-            put("sizeSp", num("Text size"))
+            put("sizeSp", num("Text size in scene units"))
+            put("textAlign", enm("Text alignment", "LEFT", "CENTER", "RIGHT"))
+            put("textWeight", enm("Typeface weight", "NORMAL", "MEDIUM", "BOLD"))
+            put("tracking", num("Letter spacing adjustment"))
+            put("lineHeight", num("Line-height multiplier, 0.8..2.0"))
         },
     )
 
@@ -102,6 +106,11 @@ object ToolSchema {
             put("opacity", num("0..1"))
             put("visible", boolean("Visibility"))
             put("text", str("New text"))
+            put("sizeSp", num("New text size in scene units"))
+            put("textAlign", enm("Text alignment", "LEFT", "CENTER", "RIGHT"))
+            put("textWeight", enm("Typeface weight", "NORMAL", "MEDIUM", "BOLD"))
+            put("tracking", num("Letter spacing adjustment"))
+            put("lineHeight", num("Line-height multiplier, 0.8..2.0"))
         },
     )
 
