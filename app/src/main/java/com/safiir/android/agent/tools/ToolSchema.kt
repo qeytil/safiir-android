@@ -49,7 +49,8 @@ object ToolSchema {
         if (required.isNotEmpty()) putJsonArray("required") { required.forEach { add(it) } }
     }
 
-    val all: List<ToolDef> by lazy { listOf(getSummary, setFormat, createNode, updateNode, deleteNode, addLight, setCamera, setEnvironment, addTrack, createParticles, setEffect, getState, renderPreview, saveCheckpoint) }
+    // GLOW and vignette are not yet implemented in the local render pass; do not advertise tools that would only store invisible effect metadata.
+    val all: List<ToolDef> by lazy { listOf(getSummary, setFormat, createNode, updateNode, deleteNode, addLight, setCamera, setEnvironment, addTrack, createParticles, getState, renderPreview, saveCheckpoint) }
 
     val getSummary = ToolDef(
         "project.get_summary",
