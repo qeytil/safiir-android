@@ -8,6 +8,8 @@ No cloud renderer. The only remote component is the owner-configured, OpenAI-com
 
 This repository is an early MVP implementation. The application is structured around the PRD's phases, and the code for every layer is present. It has **not yet been verified on the TECNO CAMON 40 hardware** (see `docs/DEVICE_TEST_MATRIX.md`); hardware preflight and acceptance results are pending. CI is the source of truth for build/lint/unit-test health.
 
+Current app version: **0.1.1-mvp** (versionCode 2).
+
 ### Implemented
 
 - Portrait Compose workspace: top bar, live preview, playback strip, conversation, composer, single `WindowInsets.safeDrawing` strategy for IME/status/navigation.
@@ -41,6 +43,8 @@ See `docs/IMPLEMENTATION_LOG.md` for the full list. Highlights:
 2. Download the `safiir-debug-apk` artifact.
 3. Enable install from unknown sources for your file manager/browser and open the APK.
 4. Minimum Android 8.0 (API 26); built for API 35.
+
+**Upgrade note:** Debug APKs built on separate GitHub-hosted runners may have different Android debug signing certificates. Android permits an in-place update only when the installed app and new APK are signed by the same certificate. Configure a persistent release keystore through the repository signing secrets for repeatable upgrades.
 
 ## Configure a provider
 
