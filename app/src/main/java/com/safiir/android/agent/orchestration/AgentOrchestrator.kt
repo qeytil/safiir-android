@@ -71,11 +71,11 @@ internal object AgentCompletionPolicy {
     }
 
     fun requiresDocumentChange(initial: SceneDocument, current: SceneDocument): Boolean {
-        return if (!hasVisibleRenderableContent(initial)) {
-            !hasVisibleRenderableContent(current)
-        } else {
-            current.revision == initial.revision
-        }
+        if (!hasVisibleRenderableContent(current)) return true
+        if (!hasVisibleRenderableContent(initial)) return false
+        // Revision-only changes (for example, re-setting an unchanged camera)
+        // are not real creative progress.
+        return current.copy(revision = initial.revision) == initial
     }
 
     fun qualityIssues(prompt: String, initial: SceneDocument, current: SceneDocument): List<String> {
