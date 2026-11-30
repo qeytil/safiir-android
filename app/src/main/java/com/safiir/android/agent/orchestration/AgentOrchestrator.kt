@@ -13,7 +13,6 @@ import com.safiir.android.agent.tools.ToolRegistry
 import com.safiir.android.agent.tools.ToolSchema
 import com.safiir.android.data.ChatMessageRecord
 import com.safiir.android.data.ProjectStore
-import com.safiir.android.graphics.document.DocumentValidator
 import com.safiir.android.graphics.document.SceneDocument
 import com.safiir.android.graphics.document.SceneSummary
 import kotlinx.serialization.json.Json
@@ -21,9 +20,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -48,6 +45,7 @@ data class AgentResult(
 object Guardrails {
     const val MAX_ROUNDS = 12
     const val MAX_TOOL_CALLS = 40
+    const val MAX_LOCAL_MS = 60_000L
     const val MAX_HISTORY = 14
     const val MAX_TOOL_RESULT_CHARS = 4000
 }
@@ -78,8 +76,11 @@ class AgentOrchestrator(
         messages += textMessage("user", userPrompt)
 
         sink.onStatus(AgentStatus.PLANNING)
+        val orchestrationStart = System.currentTimeMillis()
+        var providerMs = 0L
         var toolCallsUsed = 0
         var round = 0
+        var repairedJson = false
         var finalText = ""
         while (round < Guardrails.MAX_ROUNDS) {
             round++
@@ -95,7 +96,9 @@ class AgentOrchestrator(
                 putJsonArray("messages") { messages.forEach { add(it) } }
             }.toString()
 
+            val callStart = System.currentTimeMillis()
             val result = gateway.stream(profile, nativeBody, jsonBody) { delta -> sink.onText(delta) }
+            providerMs += System.currentTimeMillis() - callStart
             when (result) {
                 is GatewayResult.NoEligibleKeys -> {
                     sink.onError(result.detail)
@@ -118,6 +121,7 @@ class AgentOrchestrator(
                     sink.onStatus(if (toolCallsUsed == 0) AgentStatus.BUILDING else AgentStatus.ANIMATING)
                     messages += assistantMessage(turn)
                     var batchError = false
+                    var invalidArgs = false
                     for (call in pending) {
                         if (toolCallsUsed >= Guardrails.MAX_TOOL_CALLS) {
                             batchError = true
@@ -126,7 +130,8 @@ class AgentOrchestrator(
                         toolCallsUsed++
                         val args = parseArgs(call.arguments)
                         if (args == null) {
-                            messages += toolResult(call.id, "{\"error\":\"invalid JSON arguments\"}")
+                            invalidArgs = true
+                            messages += toolResult(call.id, buildJsonObject { put("error", "invalid JSON arguments") }.toString())
                             continue
                         }
                         when (val outcome = ToolRegistry.execute(call.name, args, document)) {
@@ -140,12 +145,22 @@ class AgentOrchestrator(
                             }
                         }
                     }
+                    if (invalidArgs && !repairedJson) {
+                        repairedJson = true
+                        messages += textMessage("user", "Some tool arguments were not valid JSON. Re-issue only those tool calls with valid JSON arguments.")
+                    }
                     if (batchError) {
                         sink.onError("Tool call limit reached")
                         return finish(document, transcript, "Tool call limit reached")
                     }
                     projectStore.saveCheckpoint(document)
                 }
+            }
+            val localMs = (System.currentTimeMillis() - orchestrationStart) - providerMs
+            if (localMs > Guardrails.MAX_LOCAL_MS) {
+                val msg = "Agent time limit reached. Send another message to continue."
+                sink.onError(msg)
+                return finish(document, transcript, msg)
             }
         }
         sink.onStatus(AgentStatus.READY)
@@ -160,6 +175,7 @@ class AgentOrchestrator(
         ErrorClass.INVALID_KEY -> "API key was rejected. Open Provider Settings to fix the key."
         ErrorClass.QUOTA_EXHAUSTED -> "All keys are out of quota. Open Provider Settings to add a key."
         ErrorClass.RATE_LIMITED -> "Rate limited and no alternate key is available. Try again shortly."
+        ErrorClass.FORBIDDEN -> "Provider denied access. Check the account/model. " + message.take(180)
         ErrorClass.CONFIG_ERROR -> "Provider configuration error: " + message.take(240)
         ErrorClass.NOT_FOUND -> "Model or endpoint not found. Check the model ID and Base URL."
         ErrorClass.NETWORK -> "Network error. Check your connection and retry."
