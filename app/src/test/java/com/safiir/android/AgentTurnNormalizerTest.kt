@@ -118,8 +118,14 @@ class AgentTurnNormalizerTest {
     @Test
     fun existingProjectMustActuallyChange() {
         val initial = SceneDocument(nodes = listOf(SceneNode(id = "existing", primitive = PrimitiveType.SPHERE)))
+        val revisionOnly = initial.bumpRevision()
+        val changed = initial.copy(
+            revision = initial.revision + 1,
+            nodes = listOf(initial.nodes.single().copy(position = initial.nodes.single().position.copy(x = 1f))),
+        )
         assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, initial).isNotEmpty())
-        assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, initial.bumpRevision()).isEmpty())
+        assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, revisionOnly).isNotEmpty())
+        assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, changed).isEmpty())
     }
 
     @Test
