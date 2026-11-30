@@ -48,6 +48,14 @@ object Guardrails {
     const val MAX_LOCAL_MS = 180_000L
     const val MAX_HISTORY = 14
     const val MAX_TOOL_RESULT_CHARS = 4000
+    const val MAX_NO_PROGRESS_TURNS = 2
+}
+
+/** Prevents a text-only planning response from being mistaken for a completed scene. */
+internal object AgentCompletionPolicy {
+    fun requiresDocumentChange(initial: SceneDocument, current: SceneDocument): Boolean {
+        return current.revision == initial.revision
+    }
 }
 
 /**
@@ -76,8 +84,8 @@ internal object AgentTurnNormalizer {
             val args = action["arguments"] as? JsonObject ?: JsonObject(emptyMap())
             calls += ToolCall("json_$index", tool, args.toString())
         }
-        if (calls.isEmpty()) return turn
         val message = (obj["message"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
+        if (actions.isNotEmpty() && calls.isEmpty()) return turn
         return AssistantTurn(message, calls, turn.finishReason)
     }
 }
@@ -112,6 +120,7 @@ class AgentOrchestrator(
         var providerMs = 0L
         var toolCallsUsed = 0
         var round = 0
+        var noProgressTurns = 0
         var repairedJson = false
         while (round < Guardrails.MAX_ROUNDS) {
             round++
@@ -128,7 +137,10 @@ class AgentOrchestrator(
             }.toString()
 
             val callStart = System.currentTimeMillis()
-            val result = gateway.stream(profile, nativeBody, jsonBody) { delta -> sink.onText(delta) }
+            // Buffer provider deltas inside the transport. Only publish a turn after
+            // its tool-call envelope is known, so planning narration is not displayed
+            // as a fake result while the scene remains unchanged.
+            val result = gateway.stream(profile, nativeBody, jsonBody) { /* buffered by provider */ }
             providerMs += System.currentTimeMillis() - callStart
             when (result) {
                 is GatewayResult.NoEligibleKeys -> {
@@ -144,7 +156,23 @@ class AgentOrchestrator(
                     val turn = AgentTurnNormalizer.normalize(result.turn)
                     val pending = turn.toolCalls
                     if (pending.isEmpty()) {
-                        val finalText = turn.text.trim()
+                        if (AgentCompletionPolicy.requiresDocumentChange(initialDocument, document)) {
+                            if (noProgressTurns < Guardrails.MAX_NO_PROGRESS_TURNS) {
+                                noProgressTurns++
+                                messages += textMessage("assistant", turn.text)
+                                messages += textMessage(
+                                    "user",
+                                    "The SceneDocument is still unchanged. Your previous response was only planning or narration, not a completed result. Do not explain another plan. Use the available tools now to make the requested project/scene changes, then verify them with scene.get_state. Continue with tool calls rather than ending this turn."
+                                )
+                                continue
+                            }
+                            val msg = "The model returned a plan but did not apply any scene changes. No project changes were made. Try again or check that your selected model supports tool calling."
+                            sink.onError(msg)
+                            sink.onStatus(AgentStatus.ERROR)
+                            return finish(document, transcript, msg)
+                        }
+                        val finalText = turn.text.trim().ifBlank { "Scene updated." }
+                        sink.onText(finalText)
                         transcript += ChatMessageRecord("assistant", finalText, System.currentTimeMillis())
                         sink.onStatus(AgentStatus.READY)
                         return finish(document, transcript, null)
