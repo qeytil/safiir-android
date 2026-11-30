@@ -43,11 +43,43 @@ data class AgentResult(
 )
 
 object Guardrails {
-    const val MAX_ROUNDS = 12
-    const val MAX_TOOL_CALLS = 40
-    const val MAX_LOCAL_MS = 60_000L
+    const val MAX_ROUNDS = 24
+    const val MAX_TOOL_CALLS = 80
+    const val MAX_LOCAL_MS = 180_000L
     const val MAX_HISTORY = 14
     const val MAX_TOOL_RESULT_CHARS = 4000
+}
+
+/**
+ * Converts the fallback JSON action envelope into the same canonical assistant
+ * tool-call turn used by native OpenAI-compatible tool calling. This ensures
+ * every emitted tool result has a matching assistant tool_call in the history.
+ */
+internal object AgentTurnNormalizer {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    fun normalize(turn: AssistantTurn): AssistantTurn {
+        if (turn.toolCalls.isNotEmpty()) return turn
+        val start = turn.text.indexOf('{')
+        val end = turn.text.lastIndexOf('}')
+        if (start < 0 || end <= start) return turn
+        val obj = try {
+            json.parseToJsonElement(turn.text.substring(start, end + 1)).jsonObject
+        } catch (_: Throwable) {
+            return turn
+        }
+        val actions = obj["actions"] as? JsonArray ?: return turn
+        val calls = ArrayList<ToolCall>()
+        for ((index, element) in actions.withIndex()) {
+            val action = element as? JsonObject ?: continue
+            val tool = (action["tool"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: continue
+            val args = action["arguments"] as? JsonObject ?: JsonObject(emptyMap())
+            calls += ToolCall("json_$index", tool, args.toString())
+        }
+        if (calls.isEmpty()) return turn
+        val message = (obj["message"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
+        return AssistantTurn(message, calls, turn.finishReason)
+    }
 }
 
 class AgentOrchestrator(
@@ -81,7 +113,6 @@ class AgentOrchestrator(
         var toolCallsUsed = 0
         var round = 0
         var repairedJson = false
-        var finalText = ""
         while (round < Guardrails.MAX_ROUNDS) {
             round++
             val nativeBody = buildJsonObject {
@@ -110,10 +141,10 @@ class AgentOrchestrator(
                     return finish(document, transcript, msg)
                 }
                 is GatewayResult.Success -> {
-                    val turn = result.turn
-                    val pending = toolCalls(turn)
+                    val turn = AgentTurnNormalizer.normalize(result.turn)
+                    val pending = turn.toolCalls
                     if (pending.isEmpty()) {
-                        finalText = turn.text.trim()
+                        val finalText = turn.text.trim()
                         transcript += ChatMessageRecord("assistant", finalText, System.currentTimeMillis())
                         sink.onStatus(AgentStatus.READY)
                         return finish(document, transcript, null)
@@ -150,21 +181,26 @@ class AgentOrchestrator(
                         messages += textMessage("user", "Some tool arguments were not valid JSON. Re-issue only those tool calls with valid JSON arguments.")
                     }
                     if (batchError) {
-                        sink.onError("Tool call limit reached")
-                        return finish(document, transcript, "Tool call limit reached")
+                        val msg = "Tool call safety limit reached. The latest scene changes have been saved; send 'continue' to resume."
+                        sink.onError(msg)
+                        sink.onStatus(AgentStatus.ERROR)
+                        return finish(document, transcript, msg)
                     }
                     projectStore.saveCheckpoint(document)
                 }
             }
             val localMs = (System.currentTimeMillis() - orchestrationStart) - providerMs
             if (localMs > Guardrails.MAX_LOCAL_MS) {
-                val msg = "Agent time limit reached. Send another message to continue."
+                val msg = "Local execution time limit reached. Your latest scene changes are saved; send 'continue' to resume."
                 sink.onError(msg)
+                sink.onStatus(AgentStatus.ERROR)
                 return finish(document, transcript, msg)
             }
         }
-        sink.onStatus(AgentStatus.READY)
-        return finish(document, transcript, null)
+        val msg = "Agent reached its " + Guardrails.MAX_ROUNDS + "-round safety limit before finishing. Your latest scene changes are saved; send 'continue' to resume."
+        sink.onError(msg)
+        sink.onStatus(AgentStatus.ERROR)
+        return finish(document, transcript, msg)
     }
 
     private fun finish(document: SceneDocument, transcript: List<ChatMessageRecord>, error: String?): AgentResult {
@@ -183,35 +219,9 @@ class AgentOrchestrator(
         else -> message.take(300)
     }
 
-    private fun toolCalls(turn: AssistantTurn): List<ToolCall> {
-        if (turn.toolCalls.isNotEmpty()) return turn.toolCalls
-        val envelope = parseEnvelope(turn.text) ?: return emptyList()
-        return envelope.actions
-    }
-
-    private data class Envelope(val message: String, val actions: List<ToolCall>)
-
-    private fun parseEnvelope(text: String): Envelope? {
-        val start = text.indexOf('{')
-        val end = text.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        val candidate = text.substring(start, end + 1)
-        val obj = try { json.parseToJsonElement(candidate).jsonObject } catch (t: Throwable) { return null }
-        val actions = obj["actions"] as? JsonArray ?: return null
-        val calls = ArrayList<ToolCall>()
-        for ((index, element) in actions.withIndex()) {
-            val o = element as? JsonObject ?: continue
-            val tool = (o["tool"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: continue
-            val args = o["arguments"] as? JsonObject ?: JsonObject(emptyMap())
-            calls += ToolCall("json_$index", tool, args.toString())
-        }
-        val message = (obj["message"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
-        return Envelope(message, calls)
-    }
-
     private fun parseArgs(raw: String): JsonObject? = try {
         json.parseToJsonElement(raw).jsonObject
-    } catch (t: Throwable) {
+    } catch (_: Throwable) {
         null
     }
 
