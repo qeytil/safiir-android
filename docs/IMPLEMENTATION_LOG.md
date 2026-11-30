@@ -26,6 +26,14 @@ The authoring environment is an Android phone shell without JDK/Gradle/git. Sour
 | 6 Export | Done (code) | MediaCodec/MediaMuxer H.264, MediaStore publish, profiles, progress, cancel, Play/Share. |
 | 7 Hardening + release | Partial | CI green; 10x cycle/thermal/memory/secret-scan and tag still pending (need device). |
 
+## After Effects-inspired composition foundation
+
+- Added backward-compatible timeline in/out points to scene layers (`startMs`, `endMs`).
+- The deterministic evaluator now hides layers outside their active composition interval; preview and export both consume this evaluated scene.
+- Agent tools can create and update timed layers, and scene inspection reports their timing.
+- Document validation rejects invalid layer intervals.
+- See `docs/MOTION_DESIGN_ENGINE_ROADMAP.md` for the staged professional motion-design engine roadmap. This is the first vertical slice; it is not full After Effects parity.
+
 ## P0 hardening closed in this pass
 
 - `Retry-After` header parsed into the rate-limit cooldown (seconds or HTTP date).
