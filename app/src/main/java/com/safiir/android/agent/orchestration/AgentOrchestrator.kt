@@ -63,7 +63,8 @@ internal object AgentCompletionPolicy {
     private fun hasVisibleRenderableContent(document: SceneDocument): Boolean = document.nodes.any { node ->
         if (!node.visible) return@any false
         when (node.type) {
-            NodeType.PRIMITIVE, NodeType.LINE, NodeType.PATH -> node.primitive != null
+            NodeType.PRIMITIVE, NodeType.LINE -> node.primitive != null
+            NodeType.PATH -> (node.path?.points?.size ?: 0) >= 2
             NodeType.TEXT -> !node.text?.text.isNullOrBlank()
             NodeType.PARTICLES -> (node.particles?.count ?: 0) > 0
             NodeType.GROUP -> false
