@@ -104,6 +104,14 @@ data class MeshSpec(
 )
 
 @Serializable
+data class PathSpec(
+    // Local-space polyline points. Curves can be approximated by supplying sampled points.
+    val points: List<Vec3> = emptyList(),
+    val strokeWidth: Float = 0.04f,
+    val closed: Boolean = false,
+)
+
+@Serializable
 data class ParticleSpec(
     val count: Int = 200,
     val lifetimeMs: Int = 3000,
@@ -131,6 +139,7 @@ data class SceneNode(
     val material: Material = Material(),
     val text: TextSpec? = null,
     val mesh: MeshSpec? = null,
+    val path: PathSpec? = null,
     val particles: ParticleSpec? = null,
 )
 
