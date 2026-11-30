@@ -1,8 +1,11 @@
 package com.safiir.android
 
+import com.safiir.android.agent.orchestration.AgentCompletionPolicy
 import com.safiir.android.agent.orchestration.AgentTurnNormalizer
 import com.safiir.android.agent.provider.AssistantTurn
+import com.safiir.android.graphics.document.SceneDocument
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,10 +31,31 @@ class AgentTurnNormalizerTest {
     }
 
     @Test
+    fun emptyJsonActionEnvelopeReturnsOnlyItsMessage() {
+        val turn = AssistantTurn(
+            text = """{"message":"Scene updated successfully.","actions":[],"done":true}""",
+            toolCalls = emptyList(),
+            finishReason = "stop",
+        )
+
+        val normalized = AgentTurnNormalizer.normalize(turn)
+
+        assertEquals("Scene updated successfully.", normalized.text)
+        assertTrue(normalized.toolCalls.isEmpty())
+    }
+
+    @Test
     fun ordinaryAssistantTextIsUnchanged() {
         val turn = AssistantTurn("The scene is ready.", emptyList(), "stop")
         val normalized = AgentTurnNormalizer.normalize(turn)
         assertEquals(turn.text, normalized.text)
         assertTrue(normalized.toolCalls.isEmpty())
+    }
+
+    @Test
+    fun unchangedDocumentRequiresActualToolProgress() {
+        val initial = SceneDocument()
+        assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, initial))
+        assertFalse(AgentCompletionPolicy.requiresDocumentChange(initial, initial.bumpRevision()))
     }
 }
