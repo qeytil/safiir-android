@@ -40,11 +40,13 @@ Status: In progress
 - [x] Include timing in scene inspection so the agent can verify layer schedules.
 - [x] Validate layer timing ranges.
 - [x] Add unit tests for timing boundaries and tool round-trips.
-- [ ] Confirm CI on the development PR.
+- [x] Confirm CI on the development PR for the initial timeline-only milestone.
+- [ ] Confirm CI for vector path milestone.
 - [ ] Verify preview and export parity on the TECNO CAMON 40.
 
 ## Milestone 2 — Professional 2D design primitives
-- [ ] Vector paths with cubic Bézier segments, fills, strokes, joins and caps.
+- [x] Vector polyline stroke paths with bounded point counts, local-space geometry, validation and cached GPU tessellation.
+- [ ] Cubic Bézier path authoring, smooth joins/caps, fills and boolean path operations.
 - [ ] Shape groups and reusable shape geometry.
 - [ ] Correct 2D composition coordinates, anchor points and transforms.
 - [ ] Layer stacking and explicit compositing/blend modes.
