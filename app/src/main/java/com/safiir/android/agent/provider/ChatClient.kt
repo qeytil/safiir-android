@@ -83,6 +83,12 @@ class ChatClient(private val client: OkHttpClient) {
                     }
                 }
                 handle?.dispose()
+                if (finish == "length") {
+                    return@withContext StreamResult.Failure(
+                        null,
+                        "Incomplete streaming response: the provider stopped at its output-token limit.",
+                    )
+                }
                 if (!sawDone && finish == null) {
                     return@withContext StreamResult.Failure(
                         null,
