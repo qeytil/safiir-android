@@ -16,6 +16,7 @@ import com.safiir.android.graphics.engine.GlShaders
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import com.safiir.android.graphics.document.TextSpec
+import com.safiir.android.graphics.animation.SceneEvaluator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -178,6 +179,47 @@ class AgentTurnNormalizerTest {
         assertTrue(GlShaders.PARTICLE_FS.contains("\nprecision"))
         assertFalse(GlShaders.MESH_FS.contains("\\nprecision"))
         assertFalse(GlShaders.PARTICLE_FS.contains("\\nprecision"))
+    }
+
+    @Test
+    fun layerTimelineInAndOutPointsControlVisibility() {
+        val initial = SceneDocument(
+            project = com.safiir.android.graphics.document.ProjectFormat(durationMs = 5000),
+            nodes = listOf(SceneNode(id = "headline", type = NodeType.TEXT, text = TextSpec(text = "AI"), startMs = 1000, endMs = 3000)),
+        )
+        assertFalse(SceneEvaluator.evaluate(initial, 999).nodes.single().node.visible)
+        assertTrue(SceneEvaluator.evaluate(initial, 1000).nodes.single().node.visible)
+        assertTrue(SceneEvaluator.evaluate(initial, 2999).nodes.single().node.visible)
+        assertFalse(SceneEvaluator.evaluate(initial, 3000).nodes.single().node.visible)
+    }
+
+    @Test
+    fun agentCanCreateAndUpdateTimedLayers() {
+        val createArgs = Json.parseToJsonElement(
+            """{"id":"intro","type":"TEXT","text":"AI IS CHANGING","startMs":500,"endMs":2200}"""
+        ).jsonObject
+        val created = ToolRegistry.execute("scene.create_node", createArgs, SceneDocument())
+        assertTrue(created is ToolOutcome.Ok)
+        val doc = (created as ToolOutcome.Ok).document
+        assertEquals(500, doc.nodes.single().startMs)
+        assertEquals(2200, doc.nodes.single().endMs)
+
+        val updateArgs = Json.parseToJsonElement(
+            """{"id":"intro","startMs":900,"endMs":2800}"""
+        ).jsonObject
+        val updated = ToolRegistry.execute("scene.update_node", updateArgs, doc)
+        assertTrue(updated is ToolOutcome.Ok)
+        val node = (updated as ToolOutcome.Ok).document.nodes.single()
+        assertEquals(900, node.startMs)
+        assertEquals(2800, node.endMs)
+    }
+
+    @Test
+    fun invalidLayerTimelineIsRejected() {
+        val doc = SceneDocument(
+            nodes = listOf(SceneNode(id = "bad", startMs = 2000, endMs = 1000)),
+        )
+        assertTrue(com.safiir.android.graphics.document.DocumentValidator.validate(doc).any { it.field == "node.bad.timing" })
     }
 
 }
