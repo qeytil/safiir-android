@@ -6,8 +6,8 @@ import com.safiir.android.agent.provider.AssistantTurn
 import com.safiir.android.graphics.document.SceneDocument
 import com.safiir.android.graphics.document.SceneNode
 import com.safiir.android.graphics.document.NodeType
+import com.safiir.android.graphics.document.PrimitiveType
 import com.safiir.android.graphics.document.TextSpec
-import com.safiir.android.graphics.document.SceneNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,7 +60,7 @@ class AgentTurnNormalizerTest {
     fun blankProjectRequiresVisibleNodesEvenAfterFormatChange() {
         val initial = SceneDocument()
         val formatOnly = initial.copy(revision = 1L)
-        val visibleScene = formatOnly.copy(nodes = listOf(SceneNode(id = "title")))
+        val visibleScene = formatOnly.copy(nodes = listOf(SceneNode(id = "title", primitive = PrimitiveType.SPHERE)))
 
         assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, initial))
         assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, formatOnly))
@@ -69,14 +69,14 @@ class AgentTurnNormalizerTest {
 
     @Test
     fun existingProjectRequiresRevisionChange() {
-        val initial = SceneDocument(nodes = listOf(SceneNode(id = "existing")))
+        val initial = SceneDocument(nodes = listOf(SceneNode(id = "existing", primitive = PrimitiveType.SPHERE)))
         assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, initial))
         assertFalse(AgentCompletionPolicy.requiresDocumentChange(initial, initial.bumpRevision()))
     }
     @Test
     fun logoBriefRequiresVisibleTypographyAndExactQuotedCopy() {
         val initial = SceneDocument()
-        val noTextScene = initial.copy(nodes = listOf(SceneNode(id = "orb")))
+        val noTextScene = initial.copy(nodes = listOf(SceneNode(id = "orb", primitive = PrimitiveType.SPHERE)))
         val missing = AgentCompletionPolicy.qualityIssues(
             """Create a logo with the tagline "Your story, in motion.".""",
             initial,
@@ -103,7 +103,7 @@ class AgentTurnNormalizerTest {
 
     @Test
     fun existingProjectMustActuallyChange() {
-        val initial = SceneDocument(nodes = listOf(SceneNode(id = "existing")))
+        val initial = SceneDocument(nodes = listOf(SceneNode(id = "existing", primitive = PrimitiveType.SPHERE)))
         assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, initial).isNotEmpty())
         assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, initial.bumpRevision()).isEmpty())
     }
