@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Safiir" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/safiir_background</item>
+        <item name="android:statusBarColor">#111315</item>
+        <item name="android:navigationBarColor">#111315</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
