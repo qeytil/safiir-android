@@ -8,7 +8,7 @@ No cloud renderer. The only remote component is the owner-configured, OpenAI-com
 
 This repository is an early MVP implementation. The application is structured around the PRD's phases, and the code for every layer is present. It has **not yet been verified on the TECNO CAMON 40 hardware** (see `docs/DEVICE_TEST_MATRIX.md`); hardware preflight and acceptance results are pending. CI is the source of truth for build/lint/unit-test health.
 
-Current app version: **0.1.3-mvp** (versionCode 4).
+Current app version: **0.1.4-mvp** (versionCode 5).
 
 ### Implemented
 
@@ -21,6 +21,7 @@ Current app version: **0.1.3-mvp** (versionCode 4).
 - Versioned `SceneDocument` (kotlinx.serialization) with validation and out-of-range rejection.
 - Deterministic animation evaluator (linear, ease, step, cubic Bezier; loop; camera/light/transform/material tracks).
 - Timeline-aware composition layers with per-layer in/out points, deterministic time visibility, agent editing tools and validation.
+- Vector PATH layers with local-space polyline geometry, stroke width, closed paths, CPU tessellation, GPU mesh caching and lifecycle cleanup.
 - OpenGL ES 3.0 renderer shared by preview and export: primitive meshes, text, particle systems, directional/point/spot/ambient lighting, fog, perspective/orthographic cameras.
 - Agent orchestration loop with round/tool-call/time guardrails and a Stop button that cancels the stream and queued tools.
 - Local H.264 MP4 export via MediaCodec input Surface + MediaMuxer, published to `Movies/Safiir` through MediaStore, with Draft/Standard/High profiles (High gated by an encoder capability probe).
