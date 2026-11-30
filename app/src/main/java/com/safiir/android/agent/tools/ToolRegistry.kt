@@ -296,26 +296,87 @@ object ToolRegistry {
         val doc = editor.document
         return buildJsonObject {
             put("revision", doc.revision)
+            put("projectTitle", doc.project.title)
+            put("width", doc.project.width)
+            put("height", doc.project.height)
+            put("fps", doc.project.fps)
+            put("durationMs", doc.project.durationMs)
             put("nodeCount", doc.nodes.size)
             put("lightCount", doc.lights.size)
+            put("trackCount", doc.animationTracks.size)
             put("nodes", buildJsonArray {
                 for (n in doc.nodes) addJsonObject {
                     put("id", n.id)
+                    put("name", n.name)
                     put("type", n.type.name)
+                    put("visible", n.visible)
                     n.primitive?.let { put("primitive", it.name) }
                     put("position", vecJson(n.position))
-                    if (n.text != null) put("text", n.text.text)
+                    put("rotation", vecJson(n.rotation))
+                    put("scale", vecJson(n.scale))
+                    put("opacity", n.material.opacity)
+                    put("roughness", n.material.roughness)
+                    put("metallic", n.material.metallic)
+                    put("emissiveIntensity", n.material.emissiveIntensity)
+                    n.text?.let { spec ->
+                        put("text", spec.text)
+                        put("textSize", spec.sizeSp)
+                        put("textAlign", spec.align.name)
+                        put("textWeight", spec.weight.name)
+                        put("tracking", spec.tracking)
+                        put("lineHeight", spec.lineHeight)
+                    }
+                    n.particles?.let { spec ->
+                        put("particleCount", spec.count)
+                        put("particleSize", spec.size)
+                        put("particleSpread", spec.spread)
+                        put("particleVelocity", vecJson(spec.velocity))
+                    }
                 }
             })
             put("lights", buildJsonArray {
                 for (l in doc.lights) addJsonObject {
                     put("id", l.id)
                     put("type", l.type.name)
+                    put("color", colorJson(l.color))
                     put("intensity", l.intensity)
+                    put("position", vecJson(l.position))
+                    put("direction", vecJson(l.direction))
+                    put("range", l.range)
+                    put("spotAngleDeg", l.spotAngleDeg)
                 }
             })
-            put("trackCount", doc.animationTracks.size)
+            put("camera", buildJsonObject {
+                put("projection", doc.camera.projection.name)
+                put("position", vecJson(doc.camera.position))
+                put("target", vecJson(doc.camera.target))
+                put("fov", doc.camera.fov)
+                put("orthoHeight", doc.camera.orthoHeight)
+            })
+            put("environment", buildJsonObject {
+                put("backgroundColor", colorJson(doc.environment.backgroundColor))
+                put("ambientIntensity", doc.environment.ambientIntensity)
+                put("fogEnabled", doc.environment.fogEnabled)
+                put("fogStart", doc.environment.fogStart)
+                put("fogEnd", doc.environment.fogEnd)
+            })
+            put("tracks", buildJsonArray {
+                for (track in doc.animationTracks) addJsonObject {
+                    put("id", track.id)
+                    put("targetId", track.targetId)
+                    put("target", track.target.name)
+                    put("keyframeCount", track.keyframes.size)
+                    put("loop", track.loop)
+                }
+            })
         }
+    }
+
+    private fun colorJson(c: ColorRGBA): JsonObject = buildJsonObject {
+        put("r", c.r)
+        put("g", c.g)
+        put("b", c.b)
+        put("a", c.a)
     }
 
     private fun vecJson(v: Vec3): JsonObject = buildJsonObject {
