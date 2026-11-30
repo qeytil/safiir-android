@@ -273,3 +273,34 @@ class AgentTurnNormalizerTest {
         assertTrue(result is ToolOutcome.Err)
     }
 
+    @Test
+    fun videoBriefRejectsSingleDecorativeObjectAndTitle() {
+        val initial = SceneDocument()
+        val weak = initial.copy(
+            nodes = listOf(
+                SceneNode(id = "orb", primitive = PrimitiveType.SPHERE),
+                SceneNode(id = "title", type = NodeType.TEXT, text = TextSpec(text = "AI")),
+            )
+        )
+        val issues = AgentCompletionPolicy.qualityIssues("Make an ad video about AI", initial, weak)
+        assertTrue(issues.any { it.contains("three distinct readable text beats") })
+        assertTrue(issues.any { it.contains("three designed visual layers") })
+    }
+
+    @Test
+    fun videoBriefAcceptsStaggeredNarrativeTextAndVisualLayers() {
+        val initial = SceneDocument()
+        val complete = initial.copy(
+            nodes = listOf(
+                SceneNode(id = "hook", type = NodeType.TEXT, text = TextSpec(text = "AI IS MOVING FAST"), startMs = 0, endMs = 4000),
+                SceneNode(id = "point1", type = NodeType.TEXT, text = TextSpec(text = "More capable every month"), startMs = 4000, endMs = 9000),
+                SceneNode(id = "close", type = NodeType.TEXT, text = TextSpec(text = "What comes next?"), startMs = 9000, endMs = 15000),
+                SceneNode(id = "visual1", primitive = PrimitiveType.BOX, startMs = 0, endMs = 5000),
+                SceneNode(id = "visual2", primitive = PrimitiveType.TORUS, startMs = 4000, endMs = 10000),
+                SceneNode(id = "visual3", type = NodeType.PATH, path = com.safiir.android.graphics.document.PathSpec(points = listOf(com.safiir.android.graphics.document.Vec3(-1f, 0f, 0f), com.safiir.android.graphics.document.Vec3(1f, 0f, 0f))), startMs = 9000, endMs = 15000),
+            )
+        )
+        assertTrue(AgentCompletionPolicy.qualityIssues("Make an ad video about AI", initial, complete).isEmpty())
+    }
+
+}
