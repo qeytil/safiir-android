@@ -222,4 +222,14 @@ class AgentTurnNormalizerTest {
         assertTrue(com.safiir.android.graphics.document.DocumentValidator.validate(doc).any { it.field == "node.bad.timing" })
     }
 
+    @Test
+    fun legacySceneJsonLoadsWithDefaultLayerTiming() {
+        val legacy = com.safiir.android.graphics.document.SceneJson.decode(
+            """{"schemaVersion":1,"nodes":[{"id":"legacy-title","type":"TEXT","text":{"text":"Legacy"}}]}"""
+        )
+        val node = legacy.nodes.single()
+        assertEquals(0, node.startMs)
+        assertEquals(com.safiir.android.graphics.document.MAX_DURATION_MS, node.endMs)
+    }
+
 }
