@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -39,8 +38,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,21 +50,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.safiir.android.agent.orchestration.AgentStatus
 import com.safiir.android.app.AppContainer
-import com.safiir.android.export.ExportProfile
 import com.safiir.android.graphics.preview.PreviewGlView
-import com.safiir.android.platform.DeviceCapabilities
 import com.safiir.android.ui.WorkspaceViewModelFactory
 import com.safiir.android.ui.theme.SafiirAccent
 import com.safiir.android.ui.theme.SafiirBackground
 import com.safiir.android.ui.theme.SafiirDanger
 import com.safiir.android.ui.theme.SafiirOutline
 import com.safiir.android.ui.theme.SafiirPrimary
-import com.safiir.android.ui.theme.SafiirSuccess
 import com.safiir.android.ui.theme.SafiirSurface
 import com.safiir.android.ui.theme.SafiirSurfaceHigh
 import com.safiir.android.ui.theme.SafiirTextPrimary
@@ -84,6 +84,7 @@ fun WorkspaceScreen(
     var showExport by remember { mutableStateOf(false) }
     var positionMs by remember { mutableStateOf(0) }
     var playing by remember { mutableStateOf(false) }
+    var previewView by remember { mutableStateOf<PreviewGlView?>(null) }
 
     LaunchedEffect(Unit) {
         vm.refreshProviderState()
@@ -91,6 +92,24 @@ fun WorkspaceScreen(
             positionMs = vm.currentMs()
             playing = vm.clock.isPlaying()
             delay(150)
+        }
+    }
+
+    val lifecycleOwner = LocalContext.current as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val owner = lifecycleOwner
+        if (owner == null) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> previewView?.onResume()
+                    Lifecycle.Event.ON_PAUSE -> previewView?.onPause()
+                    else -> Unit
+                }
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
         }
     }
 
@@ -109,6 +128,7 @@ fun WorkspaceScreen(
         PreviewPane(
             container = container,
             empty = state.document.nodes.isEmpty(),
+            onCreated = { previewView = it },
             modifier = Modifier.weight(1.4f).fillMaxWidth().padding(horizontal = 12.dp),
         )
         PlaybackStrip(
@@ -140,6 +160,7 @@ fun WorkspaceScreen(
             state = state,
             device = vm.device,
             onExport = { profile -> vm.export(profile) },
+            onCancel = { vm.cancelExport() },
             onDismiss = { showExport = false },
         )
     }
@@ -167,10 +188,12 @@ private fun WorkspaceTopBar(status: AgentStatus, hasProvider: Boolean, onOpenSet
 }
 
 @Composable
-private fun PreviewPane(container: AppContainer, empty: Boolean, modifier: Modifier) {
+private fun PreviewPane(container: AppContainer, empty: Boolean, onCreated: (PreviewGlView) -> Unit, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(SafiirSurface)) {
         AndroidView(
-            factory = { ctx -> PreviewGlView(ctx, container.previewState) },
+            factory = { ctx ->
+                PreviewGlView(ctx, container.previewState).also(onCreated)
+            },
             modifier = Modifier.fillMaxSize(),
         )
         if (empty) {
@@ -234,6 +257,10 @@ private fun ConversationPane(state: WorkspaceUiState) {
         items(state.messages) { message -> MessageBubble(message.role, message.content) }
         if (streaming) item { MessageBubble("assistant", state.streamingText) }
         if (state.isRunning) item { StatusLine(state.status) }
+        val warning = state.thermalWarning
+        if (warning != null) {
+            item { Text(warning, style = MaterialTheme.typography.bodySmall, color = SafiirAccent) }
+        }
         val error = state.error
         if (error != null) {
             item { Text(error, style = MaterialTheme.typography.bodySmall, color = SafiirDanger) }
@@ -294,43 +321,7 @@ private fun ComposerBar(input: String, onInput: (String) -> Unit, running: Boole
     }
 }
 
-@Composable
-private fun ExportDialog(state: WorkspaceUiState, device: DeviceCapabilities, onExport: (ExportProfile) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Export video", color = SafiirTextPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (profile in ExportProfile.entries) {
-                    val size = profile.resolve(state.document.project)
-                    val supported = profile != ExportProfile.HIGH || device.encoderSupported(size.width, size.height)
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(profile.label, color = SafiirTextPrimary)
-                            Text(
-                                size.width.toString() + "x" + size.height + " · " + size.fps + " fps",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SafiirTextSecondary,
-                            )
-                        }
-                        TextButton(onClick = { onExport(profile) }, enabled = supported) {
-                            Text(if (supported) "Export" else "Unsupported")
-                        }
-                    }
-                }
-                when (val e = state.export) {
-                    is ExportUiState.Running -> Text("Exporting " + e.progress + "/" + e.total, color = SafiirTextSecondary)
-                    is ExportUiState.Done -> Text(e.message, color = SafiirSuccess)
-                    is ExportUiState.Failed -> Text(e.message, color = SafiirDanger)
-                    ExportUiState.Idle -> Unit
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-}
-
-private fun statusLabel(status: AgentStatus): String = when (status) {
+internal fun statusLabel(status: AgentStatus): String = when (status) {
     AgentStatus.IDLE -> "Ready"
     AgentStatus.PLANNING -> "Planning"
     AgentStatus.BUILDING -> "Building scene"
@@ -341,7 +332,7 @@ private fun statusLabel(status: AgentStatus): String = when (status) {
     AgentStatus.ERROR -> "Error"
 }
 
-private fun formatTime(ms: Int): String {
+internal fun formatTime(ms: Int): String {
     val totalSeconds = ms / 1000
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
