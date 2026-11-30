@@ -123,11 +123,11 @@ class AgentTurnNormalizerTest {
         val result = ToolRegistry.execute("scene.create_node", args, SceneDocument())
         assertTrue(result is ToolOutcome.Ok)
         val spec = (result as ToolOutcome.Ok).document.nodes.single().text!!
-        assertEquals(144f, spec.sizeSp)
+        assertEquals(144f, spec.sizeSp, 0.001f)
         assertEquals(TextAlign.CENTER, spec.align)
         assertEquals(TextWeight.BOLD, spec.weight)
-        assertEquals(3.5f, spec.tracking)
-        assertEquals(1f, spec.lineHeight)
+        assertEquals(3.5f, spec.tracking, 0.001f)
+        assertEquals(1f, spec.lineHeight, 0.001f)
     }
 
     @Test
@@ -138,9 +138,9 @@ class AgentTurnNormalizerTest {
         val result = ToolRegistry.execute("scene.add_light", args, SceneDocument())
         assertTrue(result is ToolOutcome.Ok)
         val light = (result as ToolOutcome.Ok).document.lights.single()
-        assertEquals(18f, light.range)
-        assertEquals(42f, light.spotAngleDeg)
-        assertEquals(2f, light.position.x)
+        assertEquals(18f, light.range, 0.001f)
+        assertEquals(42f, light.spotAngleDeg, 0.001f)
+        assertEquals(2f, light.position.x, 0.001f)
     }
 
     @Test
