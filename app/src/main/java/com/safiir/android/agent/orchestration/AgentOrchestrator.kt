@@ -54,6 +54,7 @@ object Guardrails {
 
 /** Basic structural checks prevent a plan or a technically non-empty but incomplete scene from passing as finished. */
 internal object AgentCompletionPolicy {
+    private val narrativeVideoIntent = Regex("\\b(video|ad|advertisement|explainer|documentary|motion graphics|promo|promotional)\\b", RegexOption.IGNORE_CASE)
     private val typographyIntent = Regex(
         "\\b(title|tagline|wordmark|logo|brand identity|headline|typography|text treatment)\\b",
         RegexOption.IGNORE_CASE,
@@ -95,6 +96,19 @@ internal object AgentCompletionPolicy {
             .filter { it.visible && it.type == NodeType.TEXT }
             .mapNotNull { it.text?.text?.takeIf(String::isNotBlank) }
         val allText = visibleText.joinToString("\n")
+        if (narrativeVideoIntent.containsMatchIn(prompt)) {
+            val timedText = current.nodes.filter { it.visible && it.type == NodeType.TEXT && !it.text?.text.isNullOrBlank() }
+            val timedVisuals = current.nodes.filter { it.visible && it.type != NodeType.TEXT && it.type != NodeType.GROUP && it.type != NodeType.PARTICLES }
+            if (timedText.size < 3) {
+                issues += "The video brief needs at least three distinct readable text beats (opening, development and conclusion), not just one decorative title."
+            }
+            if (timedVisuals.size < 3) {
+                issues += "The video brief needs at least three designed visual layers to support its story; do not rely on a single abstract hero object."
+            }
+            if (timedText.map { it.startMs }.distinct().size < 2) {
+                issues += "The text beats need deliberate staggered timing on the composition timeline."
+            }
+        }
         val particleNodes = current.nodes.filter { it.visible && it.particles != null }
         val particleCount = particleNodes.sumOf { it.particles?.count?.coerceAtLeast(0) ?: 0 }
         if (particleNodes.size > 1) {
