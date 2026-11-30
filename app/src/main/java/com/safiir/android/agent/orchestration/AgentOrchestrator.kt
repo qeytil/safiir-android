@@ -51,10 +51,14 @@ object Guardrails {
     const val MAX_NO_PROGRESS_TURNS = 2
 }
 
-/** Prevents a text-only planning response from being mistaken for a completed scene. */
+/** Prevents text-only planning from being mistaken for a completed scene. */
 internal object AgentCompletionPolicy {
     fun requiresDocumentChange(initial: SceneDocument, current: SceneDocument): Boolean {
-        return current.revision == initial.revision
+        return if (initial.nodes.isEmpty()) {
+            current.nodes.isEmpty()
+        } else {
+            current.revision == initial.revision
+        }
     }
 }
 
@@ -137,9 +141,8 @@ class AgentOrchestrator(
             }.toString()
 
             val callStart = System.currentTimeMillis()
-            // Buffer provider deltas inside the transport. Only publish a turn after
-            // its tool-call envelope is known, so planning narration is not displayed
-            // as a fake result while the scene remains unchanged.
+            // Defer visible text until the tool-call envelope is known. Planning
+            // narration must not be displayed as a fake result while the canvas is blank.
             val result = gateway.stream(profile, nativeBody, jsonBody) { /* buffered by provider */ }
             providerMs += System.currentTimeMillis() - callStart
             when (result) {
@@ -162,11 +165,11 @@ class AgentOrchestrator(
                                 messages += textMessage("assistant", turn.text)
                                 messages += textMessage(
                                     "user",
-                                    "The SceneDocument is still unchanged. Your previous response was only planning or narration, not a completed result. Do not explain another plan. Use the available tools now to make the requested project/scene changes, then verify them with scene.get_state. Continue with tool calls rather than ending this turn."
+                                    "The scene is still not built or changed. Your previous response was only planning or narration, not a completed result. Do not explain another plan. Use the available tools now to create visible scene content or apply the requested edits, then verify with scene.get_state. Continue with tool calls rather than ending this turn."
                                 )
                                 continue
                             }
-                            val msg = "The model returned a plan but did not apply any scene changes. No project changes were made. Try again or check that your selected model supports tool calling."
+                            val msg = "The model returned a plan but did not build or change the scene. No project changes were made. Try again or check that your selected model supports tool calling."
                             sink.onError(msg)
                             sink.onStatus(AgentStatus.ERROR)
                             return finish(document, transcript, msg)
