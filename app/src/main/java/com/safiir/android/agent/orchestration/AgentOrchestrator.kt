@@ -94,6 +94,14 @@ internal object AgentCompletionPolicy {
             .filter { it.visible && it.type == NodeType.TEXT }
             .mapNotNull { it.text?.text?.takeIf(String::isNotBlank) }
         val allText = visibleText.joinToString("\n")
+        val particleNodes = current.nodes.filter { it.visible && it.particles != null }
+        val particleCount = particleNodes.sumOf { it.particles?.count?.coerceAtLeast(0) ?: 0 }
+        if (particleNodes.size > 1) {
+            issues += "The composition uses ${particleNodes.size} particle systems; consolidate to one restrained decorative system."
+        }
+        if (particleCount > 120) {
+            issues += "The composition uses $particleCount particles. Reduce decorative particles to 120 or fewer so they do not overpower the hero subject and typography."
+        }
         if (typographyIntent.containsMatchIn(prompt) && visibleText.isEmpty()) {
             issues += "The brief asks for a title, logo, wordmark or typography, but the scene has no visible text node."
         }
