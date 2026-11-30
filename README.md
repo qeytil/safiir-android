@@ -8,6 +8,8 @@ No cloud renderer. The only remote component is the owner-configured, OpenAI-com
 
 This repository is an early MVP implementation. The application is structured around the PRD's phases, and the code for every layer is present. It has **not yet been verified on the TECNO CAMON 40 hardware** (see `docs/DEVICE_TEST_MATRIX.md`); hardware preflight and acceptance results are pending. CI is the source of truth for build/lint/unit-test health.
 
+Current app version: **0.1.2-mvp** (versionCode 3).
+
 ### Implemented
 
 - Portrait Compose workspace: top bar, live preview, playback strip, conversation, composer, single `WindowInsets.safeDrawing` strategy for IME/status/navigation.
@@ -28,7 +30,7 @@ This repository is an early MVP implementation. The application is structured ar
 
 See `docs/IMPLEMENTATION_LOG.md` for the full list. Highlights:
 
-- The renderer is a self-contained OpenGL ES 3.0 pipeline rather than Google Filament. This keeps the preview and export on one native pipeline that builds and runs without extra native SDKs; Filament remains the documented upgrade path.
+- The renderer is a self-contained OpenGL ES 3.0 pipeline rather than Google Filament. This keeps preview and export on one native pipeline that builds without extra native SDKs. It supports primitive meshes, text, point particles, directional/point/spot lighting, fog and basic material response. Full post-processing bloom, depth of field, image/video layers, vector path import and visual-frame feedback are not implemented yet; the agent must not claim those effects are rendered.
 - Visual-frame inspection (FR-17) is not wired into the loop yet; the image-input flag is stored but previews are never transmitted.
 - The Gradle wrapper JAR is materialized by CI with `gradle wrapper` (binary artifacts cannot be committed through this environment). `gradlew` scripts are not committed; use CI or run `gradle wrapper` locally.
 - App identity is **Safiir** (`com.safiir.android`). The PRD's `motion-agent` naming was the working title; the owner renamed the product to Safiir.
@@ -41,6 +43,8 @@ See `docs/IMPLEMENTATION_LOG.md` for the full list. Highlights:
 2. Download the `safiir-debug-apk` artifact.
 3. Enable install from unknown sources for your file manager/browser and open the APK.
 4. Minimum Android 8.0 (API 26); built for API 35.
+
+**Upgrade note:** Debug APKs built on separate GitHub-hosted runners may have different Android debug signing certificates. Android permits an in-place update only when the installed app and new APK are signed by the same certificate. Configure a persistent release keystore through the repository signing secrets for repeatable upgrades.
 
 ## Configure a provider
 

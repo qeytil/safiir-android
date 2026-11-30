@@ -1,0 +1,183 @@
+package com.safiir.android
+
+import com.safiir.android.agent.orchestration.AgentCompletionPolicy
+import com.safiir.android.agent.orchestration.AgentTurnNormalizer
+import com.safiir.android.agent.provider.AssistantTurn
+import com.safiir.android.agent.tools.ToolOutcome
+import com.safiir.android.agent.tools.ToolRegistry
+import com.safiir.android.graphics.document.SceneDocument
+import com.safiir.android.graphics.document.SceneNode
+import com.safiir.android.graphics.document.NodeType
+import com.safiir.android.graphics.document.PrimitiveType
+import com.safiir.android.graphics.document.ParticleSpec
+import com.safiir.android.graphics.document.TextAlign
+import com.safiir.android.graphics.document.TextWeight
+import com.safiir.android.graphics.engine.GlShaders
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import com.safiir.android.graphics.document.TextSpec
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AgentTurnNormalizerTest {
+
+    @Test
+    fun jsonEnvelopeBecomesCanonicalToolCalls() {
+        val turn = AssistantTurn(
+            text = """{"message":"Building the scene","actions":[{"tool":"scene.create_node","arguments":{"id":"box1","type":"BOX"}},{"tool":"scene.set_camera","arguments":{"position":[0,0,5]}}]}""",
+            toolCalls = emptyList(),
+            finishReason = "stop",
+        )
+
+        val normalized = AgentTurnNormalizer.normalize(turn)
+
+        assertEquals("Building the scene", normalized.text)
+        assertEquals(2, normalized.toolCalls.size)
+        assertEquals("json_0", normalized.toolCalls[0].id)
+        assertEquals("scene.create_node", normalized.toolCalls[0].name)
+        assertTrue(normalized.toolCalls[0].arguments.contains("\"id\":\"box1\""))
+        assertEquals("scene.set_camera", normalized.toolCalls[1].name)
+        assertEquals("stop", normalized.finishReason)
+    }
+
+    @Test
+    fun emptyJsonActionEnvelopeReturnsOnlyItsMessage() {
+        val turn = AssistantTurn(
+            text = """{"message":"Scene updated successfully.","actions":[],"done":true}""",
+            toolCalls = emptyList(),
+            finishReason = "stop",
+        )
+
+        val normalized = AgentTurnNormalizer.normalize(turn)
+
+        assertEquals("Scene updated successfully.", normalized.text)
+        assertTrue(normalized.toolCalls.isEmpty())
+    }
+
+    @Test
+    fun ordinaryAssistantTextIsUnchanged() {
+        val turn = AssistantTurn("The scene is ready.", emptyList(), "stop")
+        val normalized = AgentTurnNormalizer.normalize(turn)
+        assertEquals(turn.text, normalized.text)
+        assertTrue(normalized.toolCalls.isEmpty())
+    }
+
+    @Test
+    fun blankProjectRequiresVisibleNodesEvenAfterFormatChange() {
+        val initial = SceneDocument()
+        val formatOnly = initial.copy(revision = 1L)
+        val visibleScene = formatOnly.copy(nodes = listOf(SceneNode(id = "title", primitive = PrimitiveType.SPHERE)))
+
+        assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, initial))
+        assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, formatOnly))
+        assertFalse(AgentCompletionPolicy.requiresDocumentChange(initial, visibleScene))
+    }
+
+    @Test
+    fun existingProjectRequiresActualContentChange() {
+        val initial = SceneDocument(nodes = listOf(SceneNode(id = "existing", primitive = PrimitiveType.SPHERE)))
+        val unchangedRevisionBump = initial.bumpRevision()
+        val changedScene = initial.copy(
+            revision = initial.revision + 1,
+            nodes = listOf(initial.nodes.single().copy(position = initial.nodes.single().position.copy(x = 1f))),
+        )
+        assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, initial))
+        assertTrue(AgentCompletionPolicy.requiresDocumentChange(initial, unchangedRevisionBump))
+        assertFalse(AgentCompletionPolicy.requiresDocumentChange(initial, changedScene))
+    }
+    @Test
+    fun logoBriefRequiresVisibleTypographyAndExactQuotedCopy() {
+        val initial = SceneDocument()
+        val noTextScene = initial.copy(nodes = listOf(SceneNode(id = "orb", primitive = PrimitiveType.SPHERE)))
+        val missing = AgentCompletionPolicy.qualityIssues(
+            """Create a logo with the tagline "Your story, in motion.".""",
+            initial,
+            noTextScene,
+        )
+        assertTrue(missing.any { it.contains("no visible text node") })
+        assertTrue(missing.any { it.contains("Your story, in motion.") })
+
+        val textScene = initial.copy(
+            nodes = listOf(
+                SceneNode(
+                    id = "wordmark",
+                    type = NodeType.TEXT,
+                    text = TextSpec(text = "SAFIIR\nYour story, in motion."),
+                )
+            )
+        )
+        assertTrue(AgentCompletionPolicy.qualityIssues(
+            """Create a logo with the tagline "Your story, in motion.".""",
+            initial,
+            textScene,
+        ).isEmpty())
+    }
+
+    @Test
+    fun existingProjectMustActuallyChange() {
+        val initial = SceneDocument(nodes = listOf(SceneNode(id = "existing", primitive = PrimitiveType.SPHERE)))
+        val revisionOnly = initial.bumpRevision()
+        val changed = initial.copy(
+            revision = initial.revision + 1,
+            nodes = listOf(initial.nodes.single().copy(position = initial.nodes.single().position.copy(x = 1f))),
+        )
+        assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, initial).isNotEmpty())
+        assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, revisionOnly).isNotEmpty())
+        assertTrue(AgentCompletionPolicy.qualityIssues("Make it more cinematic", initial, changed).isEmpty())
+    }
+
+    @Test
+    fun textToolAppliesProfessionalTypographyOptions() {
+        val args = Json.parseToJsonElement(
+            """{"id":"wordmark","type":"TEXT","text":"SAFIIR","sizeSp":144,"textAlign":"CENTER","textWeight":"BOLD","tracking":3.5,"lineHeight":1.0}"""
+        ).jsonObject
+        val result = ToolRegistry.execute("scene.create_node", args, SceneDocument())
+        assertTrue(result is ToolOutcome.Ok)
+        val spec = (result as ToolOutcome.Ok).document.nodes.single().text!!
+        assertEquals(144f, spec.sizeSp, 0.001f)
+        assertEquals(TextAlign.CENTER, spec.align)
+        assertEquals(TextWeight.BOLD, spec.weight)
+        assertEquals(3.5f, spec.tracking, 0.001f)
+        assertEquals(1f, spec.lineHeight, 0.001f)
+    }
+
+    @Test
+    fun pointLightParametersArePreserved() {
+        val args = Json.parseToJsonElement(
+            """{"id":"key","type":"POINT","range":18,"spotAngleDeg":42,"position":{"x":2,"y":4,"z":3}}"""
+        ).jsonObject
+        val result = ToolRegistry.execute("scene.add_light", args, SceneDocument())
+        assertTrue(result is ToolOutcome.Ok)
+        val light = (result as ToolOutcome.Ok).document.lights.single()
+        assertEquals(18f, light.range, 0.001f)
+        assertEquals(42f, light.spotAngleDeg, 0.001f)
+        assertEquals(2f, light.position.x, 0.001f)
+    }
+
+    @Test
+    fun particleQualityGateRejectsOvercrowdedDust() {
+        val initial = SceneDocument()
+        val scene = initial.copy(
+            nodes = listOf(
+                SceneNode(
+                    id = "dust",
+                    type = NodeType.PARTICLES,
+                    particles = ParticleSpec(count = 420),
+                )
+            )
+        )
+        val issues = AgentCompletionPolicy.qualityIssues("Create a cinematic logo", initial, scene)
+        assertTrue(issues.any { it.contains("420 particles") })
+    }
+
+    @Test
+    fun glslSourcesContainRealLineBreaksForRuntimeShaderCompilation() {
+        assertTrue(GlShaders.MESH_FS.contains("\nprecision"))
+        assertTrue(GlShaders.PARTICLE_FS.contains("\nprecision"))
+        assertFalse(GlShaders.MESH_FS.contains("\\nprecision"))
+        assertFalse(GlShaders.PARTICLE_FS.contains("\\nprecision"))
+    }
+
+}

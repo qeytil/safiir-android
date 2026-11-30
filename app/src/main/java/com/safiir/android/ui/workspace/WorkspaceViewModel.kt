@@ -93,17 +93,49 @@ class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         val snapshot = _state.value
-        _state.update { it.copy(isRunning = true, status = AgentStatus.PLANNING, streamingText = "", error = null) }
+        val userMessage = ChatMessageRecord("user", text, System.currentTimeMillis())
+        val visibleMessages = snapshot.messages + userMessage
+
+        // Add and persist the user's message immediately. Previously it was only
+        // appended when the agent returned, so it vanished from the conversation
+        // during long-running generations.
+        _state.update {
+            it.copy(
+                messages = visibleMessages,
+                isRunning = true,
+                status = AgentStatus.PLANNING,
+                streamingText = "",
+                error = null,
+            )
+        }
+        persist(snapshot.document, visibleMessages)
+
+        // The orchestrator appends the submitted prompt to its own transcript,
+        // so pass only the pre-submit history to avoid storing it twice.
         val history = snapshot.messages
         val document = snapshot.document
         agentJob = viewModelScope.launch(Dispatchers.Default) {
+            val streamBuffer = StringBuilder()
+            var lastStreamFlushNanos = 0L
+            fun flushStream(force: Boolean = false) {
+                val now = System.nanoTime()
+                if (!force && now - lastStreamFlushNanos < 50_000_000L) return
+                val chunk = synchronized(streamBuffer) {
+                    if (streamBuffer.isEmpty()) "" else streamBuffer.toString().also { streamBuffer.setLength(0) }
+                }
+                lastStreamFlushNanos = now
+                if (chunk.isNotEmpty()) {
+                    _state.update { it.copy(streamingText = it.streamingText + chunk) }
+                }
+            }
             val sink = object : AgentSink {
                 override fun onStatus(status: AgentStatus) {
                     _state.update { it.copy(status = status) }
                 }
 
                 override fun onText(delta: String) {
-                    _state.update { it.copy(streamingText = it.streamingText + delta) }
+                    synchronized(streamBuffer) { streamBuffer.append(delta) }
+                    flushStream()
                 }
 
                 override fun onScene(document: SceneDocument) {
@@ -118,6 +150,7 @@ class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
             }
             try {
                 val result = container.orchestrator.run(profile, history, text, document, sink)
+                flushStream(force = true)
                 container.previewState.document = result.document
                 persist(result.document, result.messages)
                 _state.update {
@@ -131,10 +164,29 @@ class WorkspaceViewModel(private val container: AppContainer) : ViewModel() {
                     )
                 }
             } catch (cancel: CancellationException) {
-                _state.update { it.copy(isRunning = false, status = AgentStatus.STOPPED) }
+                flushStream(force = true)
+                _state.update {
+                    it.copy(
+                        streamingText = "",
+                        isRunning = false,
+                        status = AgentStatus.STOPPED,
+                    )
+                }
+                val stopped = _state.value
+                persist(stopped.document, stopped.messages)
                 throw cancel
             } catch (t: Throwable) {
-                _state.update { it.copy(isRunning = false, status = AgentStatus.ERROR, error = t.message ?: "Agent failed") }
+                flushStream(force = true)
+                _state.update {
+                    it.copy(
+                        streamingText = "",
+                        isRunning = false,
+                        status = AgentStatus.ERROR,
+                        error = t.message ?: "Agent failed",
+                    )
+                }
+                val failed = _state.value
+                persist(failed.document, failed.messages)
             }
         }
     }

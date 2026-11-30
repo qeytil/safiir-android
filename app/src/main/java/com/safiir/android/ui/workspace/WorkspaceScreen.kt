@@ -90,9 +90,21 @@ fun WorkspaceScreen(
         vm.refreshProviderState()
         while (true) {
             positionMs = vm.currentMs()
-            playing = vm.clock.isPlaying()
+            val nowPlaying = vm.clock.isPlaying()
+            if (playing != nowPlaying) {
+                playing = nowPlaying
+                previewView?.setPlaybackActive(nowPlaying)
+            }
             delay(150)
         }
+    }
+
+    LaunchedEffect(state.document) {
+        previewView?.requestRender()
+    }
+
+    LaunchedEffect(playing) {
+        previewView?.setPlaybackActive(playing)
     }
 
     val lifecycleOwner = LocalContext.current as? LifecycleOwner
@@ -103,7 +115,11 @@ fun WorkspaceScreen(
         } else {
             val observer = LifecycleEventObserver { _, event ->
                 when (event) {
-                    Lifecycle.Event.ON_RESUME -> previewView?.onResume()
+                    Lifecycle.Event.ON_RESUME -> {
+                        previewView?.onResume()
+                        previewView?.setPlaybackActive(vm.clock.isPlaying())
+                        previewView?.requestRender()
+                    }
                     Lifecycle.Event.ON_PAUSE -> previewView?.onPause()
                     else -> Unit
                 }
@@ -192,7 +208,10 @@ private fun PreviewPane(container: AppContainer, empty: Boolean, onCreated: (Pre
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(SafiirSurface)) {
         AndroidView(
             factory = { ctx ->
-                PreviewGlView(ctx, container.previewState).also(onCreated)
+                PreviewGlView(ctx, container.previewState).also {
+                    onCreated(it)
+                    it.requestRender()
+                }
             },
             modifier = Modifier.fillMaxSize(),
         )

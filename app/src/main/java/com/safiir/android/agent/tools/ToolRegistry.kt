@@ -21,7 +21,9 @@ import com.safiir.android.graphics.document.SceneDocument
 import com.safiir.android.graphics.document.SceneEditor
 import com.safiir.android.graphics.document.SceneNode
 import com.safiir.android.graphics.document.SceneSummary
+import com.safiir.android.graphics.document.TextAlign
 import com.safiir.android.graphics.document.TextSpec
+import com.safiir.android.graphics.document.TextWeight
 import com.safiir.android.graphics.document.Vec3
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -115,8 +117,12 @@ object ToolRegistry {
         val text = if (type == NodeType.TEXT) {
             TextSpec(
                 text = JsonArgs.str(args, "text") ?: "",
-                sizeSp = JsonArgs.float(args, "sizeSp") ?: 72f,
+                sizeSp = (JsonArgs.float(args, "sizeSp") ?: 72f).coerceIn(8f, 512f),
                 color = color ?: ColorRGBA(1f, 1f, 1f, 1f),
+                align = enumOr(JsonArgs.str(args, "textAlign"), TextAlign.CENTER),
+                weight = enumOr(JsonArgs.str(args, "textWeight"), TextWeight.NORMAL),
+                tracking = (JsonArgs.float(args, "tracking") ?: 0f).coerceIn(-20f, 80f),
+                lineHeight = (JsonArgs.float(args, "lineHeight") ?: 1.1f).coerceIn(0.8f, 2f),
             )
         } else {
             null
@@ -134,6 +140,8 @@ object ToolRegistry {
                 baseColor = color ?: Material().baseColor,
                 opacity = (JsonArgs.float(args, "opacity") ?: 1f).coerceIn(0f, 1f),
                 emissiveIntensity = JsonArgs.float(args, "emissiveIntensity") ?: 0f,
+                roughness = (JsonArgs.float(args, "roughness") ?: 0.6f).coerceIn(0f, 1f),
+                metallic = (JsonArgs.float(args, "metallic") ?: 0f).coerceIn(0f, 1f),
             ),
             text = text,
         )
@@ -145,7 +153,15 @@ object ToolRegistry {
         val id = JsonArgs.str(args, "id") ?: throw IllegalArgumentException("id is required")
         val updated = editor.updateNode(id) { n ->
             val newText = if (n.text != null) {
-                n.text.copy(text = JsonArgs.str(args, "text") ?: n.text.text)
+                n.text.copy(
+                    text = JsonArgs.str(args, "text") ?: n.text.text,
+                    sizeSp = (JsonArgs.float(args, "sizeSp") ?: n.text.sizeSp).coerceIn(8f, 512f),
+                    color = JsonArgs.color(args, "color") ?: n.text.color,
+                    align = enumOr(JsonArgs.str(args, "textAlign"), n.text.align),
+                    weight = enumOr(JsonArgs.str(args, "textWeight"), n.text.weight),
+                    tracking = (JsonArgs.float(args, "tracking") ?: n.text.tracking).coerceIn(-20f, 80f),
+                    lineHeight = (JsonArgs.float(args, "lineHeight") ?: n.text.lineHeight).coerceIn(0.8f, 2f),
+                )
             } else {
                 null
             }
@@ -158,6 +174,8 @@ object ToolRegistry {
                     baseColor = JsonArgs.color(args, "color") ?: n.material.baseColor,
                     opacity = JsonArgs.float(args, "opacity") ?: n.material.opacity,
                     emissiveIntensity = JsonArgs.float(args, "emissiveIntensity") ?: n.material.emissiveIntensity,
+                    roughness = (JsonArgs.float(args, "roughness") ?: n.material.roughness).coerceIn(0f, 1f),
+                    metallic = (JsonArgs.float(args, "metallic") ?: n.material.metallic).coerceIn(0f, 1f),
                 ),
                 text = newText,
             )
@@ -182,6 +200,8 @@ object ToolRegistry {
             intensity = JsonArgs.float(args, "intensity") ?: 1f,
             position = JsonArgs.vec(args, "position") ?: Vec3(0f, 5f, 0f),
             direction = JsonArgs.vec(args, "direction") ?: Vec3(0f, -1f, 0f),
+            range = (JsonArgs.float(args, "range") ?: 10f).coerceIn(0.01f, 200f),
+            spotAngleDeg = (JsonArgs.float(args, "spotAngleDeg") ?: 30f).coerceIn(1f, 179f),
         )
         editor.upsertLight(light)
         return buildJsonObject { put("ok", true); put("id", id); put("revision", editor.document.revision) }
@@ -282,26 +302,87 @@ object ToolRegistry {
         val doc = editor.document
         return buildJsonObject {
             put("revision", doc.revision)
+            put("projectTitle", doc.project.title)
+            put("width", doc.project.width)
+            put("height", doc.project.height)
+            put("fps", doc.project.fps)
+            put("durationMs", doc.project.durationMs)
             put("nodeCount", doc.nodes.size)
             put("lightCount", doc.lights.size)
+            put("trackCount", doc.animationTracks.size)
             put("nodes", buildJsonArray {
                 for (n in doc.nodes) addJsonObject {
                     put("id", n.id)
+                    put("name", n.name)
                     put("type", n.type.name)
+                    put("visible", n.visible)
                     n.primitive?.let { put("primitive", it.name) }
                     put("position", vecJson(n.position))
-                    if (n.text != null) put("text", n.text.text)
+                    put("rotation", vecJson(n.rotation))
+                    put("scale", vecJson(n.scale))
+                    put("opacity", n.material.opacity)
+                    put("roughness", n.material.roughness)
+                    put("metallic", n.material.metallic)
+                    put("emissiveIntensity", n.material.emissiveIntensity)
+                    n.text?.let { spec ->
+                        put("text", spec.text)
+                        put("textSize", spec.sizeSp)
+                        put("textAlign", spec.align.name)
+                        put("textWeight", spec.weight.name)
+                        put("tracking", spec.tracking)
+                        put("lineHeight", spec.lineHeight)
+                    }
+                    n.particles?.let { spec ->
+                        put("particleCount", spec.count)
+                        put("particleSize", spec.size)
+                        put("particleSpread", spec.spread)
+                        put("particleVelocity", vecJson(spec.velocity))
+                    }
                 }
             })
             put("lights", buildJsonArray {
                 for (l in doc.lights) addJsonObject {
                     put("id", l.id)
                     put("type", l.type.name)
+                    put("color", colorJson(l.color))
                     put("intensity", l.intensity)
+                    put("position", vecJson(l.position))
+                    put("direction", vecJson(l.direction))
+                    put("range", l.range)
+                    put("spotAngleDeg", l.spotAngleDeg)
                 }
             })
-            put("trackCount", doc.animationTracks.size)
+            put("camera", buildJsonObject {
+                put("projection", doc.camera.projection.name)
+                put("position", vecJson(doc.camera.position))
+                put("target", vecJson(doc.camera.target))
+                put("fov", doc.camera.fov)
+                put("orthoHeight", doc.camera.orthoHeight)
+            })
+            put("environment", buildJsonObject {
+                put("backgroundColor", colorJson(doc.environment.backgroundColor))
+                put("ambientIntensity", doc.environment.ambientIntensity)
+                put("fogEnabled", doc.environment.fogEnabled)
+                put("fogStart", doc.environment.fogStart)
+                put("fogEnd", doc.environment.fogEnd)
+            })
+            put("tracks", buildJsonArray {
+                for (track in doc.animationTracks) addJsonObject {
+                    put("id", track.id)
+                    put("targetId", track.targetId)
+                    put("target", track.target.name)
+                    put("keyframeCount", track.keyframes.size)
+                    put("loop", track.loop)
+                }
+            })
         }
+    }
+
+    private fun colorJson(c: ColorRGBA): JsonObject = buildJsonObject {
+        put("r", c.r)
+        put("g", c.g)
+        put("b", c.b)
+        put("a", c.a)
     }
 
     private fun vecJson(v: Vec3): JsonObject = buildJsonObject {

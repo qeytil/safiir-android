@@ -5,7 +5,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -48,6 +47,7 @@ class ChatClient(private val client: OkHttpClient) {
                 val text = StringBuilder()
                 val toolCalls = sortedMapOf<Int, MutableToolCall>()
                 var finish: String? = null
+                var sawDone = false
                 while (true) {
                     if (!isActive) {
                         call.cancel()
@@ -56,27 +56,47 @@ class ChatClient(private val client: OkHttpClient) {
                     val line = source.readUtf8Line() ?: break
                     if (line.isEmpty() || !line.startsWith("data:")) continue
                     val data = line.removePrefix("data:").trim()
-                    if (data == "[DONE]") break
+                    if (data == "[DONE]") {
+                        sawDone = true
+                        break
+                    }
                     val element = try {
                         json.parseToJsonElement(data)
-                    } catch (t: Throwable) {
+                    } catch (_: Throwable) {
                         continue
                     }
                     val chunk = SseParser.parseChunk(element)
                     if (chunk != null) {
-                        chunk.text?.let { if (it.isNotEmpty()) { text.append(it); onText(it) } }
-                        for (f in chunk.toolFragments) {
-                            val acc = toolCalls.getOrPut(f.index) { MutableToolCall() }
-                            f.id?.let { acc.id = it }
-                            f.name?.let { acc.name = it }
-                            f.args?.let { acc.args.append(it) }
+                        chunk.text?.let {
+                            if (it.isNotEmpty()) {
+                                text.append(it)
+                                onText(it)
+                            }
+                        }
+                        for (fragment in chunk.toolFragments) {
+                            val acc = toolCalls.getOrPut(fragment.index) { MutableToolCall() }
+                            fragment.id?.let { acc.id = it }
+                            fragment.name?.let { acc.name = it }
+                            fragment.args?.let { acc.args.append(it) }
                         }
                         chunk.finishReason?.let { finish = it }
                     }
                 }
                 handle?.dispose()
-                val calls = toolCalls.toSortedMap().map { (i, a) ->
-                    ToolCall(a.id.ifBlank { "call_$i" }, a.name, a.args.toString())
+                if (finish == "length") {
+                    return@withContext StreamResult.Failure(
+                        null,
+                        "Incomplete streaming response: the provider stopped at its output-token limit.",
+                    )
+                }
+                if (!sawDone && finish == null) {
+                    return@withContext StreamResult.Failure(
+                        null,
+                        "Incomplete streaming response: connection ended before a finish reason or [DONE] marker.",
+                    )
+                }
+                val calls = toolCalls.toSortedMap().map { (index, acc) ->
+                    ToolCall(acc.id.ifBlank { "call_$index" }, acc.name, acc.args.toString())
                 }.filter { it.name.isNotBlank() }
                 StreamResult.Success(text.toString(), calls, finish)
             }
@@ -120,7 +140,7 @@ class ChatClient(private val client: OkHttpClient) {
         return try {
             val instant = java.time.Instant.from(java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.parse(raw))
             (instant.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0L)
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
             null
         }
     }
