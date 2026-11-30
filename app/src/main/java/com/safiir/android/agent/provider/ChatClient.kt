@@ -15,7 +15,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import kotlin.coroutines.coroutineContext
 
 class ChatClient(private val client: OkHttpClient) {
 
@@ -35,7 +34,7 @@ class ChatClient(private val client: OkHttpClient) {
             .post(bodyJson.toRequestBody("application/json".toMediaType()))
             .build()
         val call = client.newCall(request)
-        val handle = coroutineContext[Job]?.invokeOnCancellation { call.cancel() }
+        val handle = coroutineContext[Job]?.invokeOnCompletion { call.cancel() }
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
