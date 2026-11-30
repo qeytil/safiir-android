@@ -8,6 +8,7 @@ import com.safiir.android.graphics.document.LightType
 import com.safiir.android.graphics.document.NodeType
 import com.safiir.android.graphics.document.PrimitiveType
 import com.safiir.android.graphics.document.Projection
+import com.safiir.android.graphics.document.PathSpec
 import com.safiir.android.graphics.document.TextSpec
 
 class GlSceneRenderer {
@@ -20,6 +21,7 @@ class GlSceneRenderer {
     private var initialized = false
 
     private val meshCache = HashMap<PrimitiveType, GlMesh>()
+    private val pathMeshCache = HashMap<String, Pair<PathSpec, GlMesh>>()
     private val textCache = HashMap<String, Int>()
     private val textAspect = HashMap<Int, Float>()
 
@@ -91,7 +93,7 @@ class GlSceneRenderer {
     private fun drawMeshes(scene: EvaluatedScene, viewProj: FloatArray) {
         val meshNodes = scene.nodes.filter {
             it.node.visible && it.node.type != NodeType.TEXT && it.node.type != NodeType.PARTICLES &&
-                it.node.type != NodeType.GROUP && it.node.primitive != null
+                it.node.type != NodeType.GROUP && (it.node.primitive != null || (it.node.type == NodeType.PATH && it.node.path != null))
         }
         if (meshNodes.isEmpty()) return
         GLES30.glUseProgram(meshProgram)
@@ -103,8 +105,19 @@ class GlSceneRenderer {
         val uMetallic = GLES30.glGetUniformLocation(meshProgram, "uMetallic")
         val uRoughness = GLES30.glGetUniformLocation(meshProgram, "uRoughness")
         for (node in meshNodes) {
-            val type = node.node.primitive!!
-            val mesh = meshCache.getOrPut(type) { uploadMesh(type) }
+            val pathSpec = if (node.node.type == NodeType.PATH) node.node.path else null
+            val mesh = if (pathSpec != null) {
+                val cached = pathMeshCache[node.node.id]
+                if (cached != null && cached.first == pathSpec) cached.second else {
+                    cached?.second?.let(::deleteMesh)
+                    uploadMesh(MeshBuilder.buildPath(pathSpec.points, pathSpec.strokeWidth, pathSpec.closed)).also {
+                        pathMeshCache[node.node.id] = pathSpec to it
+                    }
+                }
+            } else {
+                val type = node.node.primitive ?: continue
+                meshCache.getOrPut(type) { uploadMesh(type) }
+            }
             val mvp = Mat4.multiply(viewProj, node.worldMatrix)
             GLES30.glUniformMatrix4fv(uMVP, 1, false, mvp, 0)
             GLES30.glUniformMatrix4fv(uModel, 1, false, node.worldMatrix, 0)
@@ -248,8 +261,15 @@ class GlSceneRenderer {
         GLES30.glBindVertexArray(0)
     }
 
-    private fun uploadMesh(type: PrimitiveType): GlMesh {
-        val data = MeshBuilder.build(type)
+    private fun deleteMesh(mesh: GlMesh) {
+        GLES30.glDeleteBuffers(1, intArrayOf(mesh.vbo), 0)
+        GLES30.glDeleteBuffers(1, intArrayOf(mesh.ebo), 0)
+        GLES30.glDeleteVertexArrays(1, intArrayOf(mesh.vao), 0)
+    }
+
+    private fun uploadMesh(type: PrimitiveType): GlMesh = uploadMesh(MeshBuilder.build(type))
+
+    private fun uploadMesh(data: MeshData): GlMesh {
         val vao = createVao()
         val vbo = createBuffer()
         val ebo = createBuffer()
@@ -295,12 +315,10 @@ class GlSceneRenderer {
 
     fun release() {
         if (!initialized) return
-        for (m in meshCache.values) {
-            GLES30.glDeleteBuffers(1, intArrayOf(m.vbo), 0)
-            GLES30.glDeleteBuffers(1, intArrayOf(m.ebo), 0)
-            GLES30.glDeleteVertexArrays(1, intArrayOf(m.vao), 0)
-        }
+        for (m in meshCache.values) deleteMesh(m)
         meshCache.clear()
+        for ((_, cached) in pathMeshCache.values) deleteMesh(cached)
+        pathMeshCache.clear()
         for (t in textCache.values) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         textCache.clear()
         textAspect.clear()
