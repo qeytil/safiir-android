@@ -44,7 +44,7 @@ object TextTextureFactory {
 
     private fun typefaceFor(weight: TextWeight): Typeface = when (weight) {
         TextWeight.NORMAL -> Typeface.SANS_SERIF
-        TextWeight.MEDIUM -> Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        TextWeight.MEDIUM -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
         TextWeight.BOLD -> Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
 }
